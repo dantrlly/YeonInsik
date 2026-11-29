@@ -5178,9 +5178,14 @@ function fmtCloseRemain() {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   const leftZones = ISLAND_ZONES.length - play.banned.length;
+  if (leftZones <= 1) {
+    return `【최후의 결전】 최종 구역 1곳만 남음`;
+  }
+  if (leftZones === 2) {
+    return `【최종 결전】 외곽 폐쇄 완료 (남은 구역 2 · ${String(m).padStart(2,'0')}분 ${String(s).padStart(2,'0')}초 후 최종 축소)`;
+  }
   return `다음 폐쇄 ${String(m).padStart(2,'0')}분 ${String(s).padStart(2,'0')}초 (남은 구역 ${leftZones})`;
 }
-
 let marqueeAlertTimer = null;
 function setMarqueeAlert(msg) {
   const box = document.getElementById('refMarqueeBox');
@@ -5351,8 +5356,8 @@ function startGameLoops() {
 
       if (play.host && play.closeSec <= cfg.closeWarnSec && play.nextBanned.length === 0) {
         const openAll = ISLAND_ZONES.filter(z => !play.banned.includes(z.id));
-        if (openAll.length > CLOSE_PER_STEP) {
-          const pickedIds = [...openAll].sort(() => Math.random() - 0.5).slice(0, CLOSE_PER_STEP).map(z => z.id);
+        if (openAll.length > 1) {
+          const pickedIds = [...openAll].sort(() => Math.random() - 0.5).slice(0, openAll.length === 2 ? 1 : CLOSE_PER_STEP).map(z => z.id);
           play.nextBanned = pickedIds;
           const warnNames = play.nextBanned.map(id => ISLAND_ZONES.find(z => z.id === id)?.name).filter(Boolean);
           if (warnNames.length) {
@@ -5569,14 +5574,15 @@ function startGameLoops() {
 
 async function triggerZoneClosure() {
   const open = ISLAND_ZONES.filter(z => !play.banned.includes(z.id));
-  if (open.length <= 2) return;
+  if (open.length <= 1) return;
 
+  const stepCount = open.length === 2 ? 1 : CLOSE_PER_STEP;
   const toClose = play.nextBanned.length
     ? play.nextBanned.filter(id => !play.banned.includes(id))
-    : [...open].sort(() => Math.random() - 0.5).slice(0, CLOSE_PER_STEP).map(z => z.id);
+    : [...open].sort(() => Math.random() - 0.5).slice(0, stepCount).map(z => z.id);
 
-  const maxClosable = Math.max(0, open.length - 2);
-  const added = toClose.slice(0, Math.min(CLOSE_PER_STEP, maxClosable));
+  const maxClosable = Math.max(0, open.length - 1);
+  const added = toClose.slice(0, Math.min(stepCount, maxClosable));
   play.banned = [...play.banned, ...added];
   play.nextBanned = [];
 
@@ -5591,6 +5597,23 @@ async function triggerZoneClosure() {
         room_code: play.code, sender: 'SYS', zone: 'all', msg_type: 'sys',
         content: `[폐쇄] ${names.join(', ')} 구역 폐쇄`
       }]);
+
+      // ★ 폐쇄된 구역에 남아 있던 모든 NPC 즉시 폭발 사망 처리
+      const trappedNpcs = play.players.filter(p => p.is_npc && p.alive && added.includes(p.zone));
+      for (const npc of trappedNpcs) {
+        npc.alive = false;
+        npc.hp = 0;
+        inBattlePlayersSet.delete(npc.name);
+        await sb.from('room_players').update({ hp: 0, alive: false }).eq('id', npc.id);
+        const remCnt = Math.max(1, play.players.filter(pl => pl.alive).length);
+        const deathNews = `[속보] ${npc.name}이(가) 폐쇄 구역 폭발로 사망했습니다. (생존 ${remCnt}명)`;
+        await appendGameLog(`[${fmtClock()}] ${deathNews}`, true);
+        if (!play.isSolo && play.code) {
+          await sb.from('room_messages').insert([{
+            room_code: play.code, sender: 'SYS', zone: 'all', msg_type: 'sys', content: deathNews
+          }]);
+        }
+      }
     }
 
     const movingIntoClosed = play.actionKind === 'move' && play.actionTargetZone && added.includes(play.actionTargetZone);
@@ -5608,7 +5631,6 @@ async function triggerZoneClosure() {
     }
   }
 }
-
 // =========================================================================
 // 돌발 시비 걸기 (4지선다 + 개인별 확률) & 돌발 조우
 // =========================================================================
@@ -6609,7 +6631,9 @@ function exportTistoryHtmlLog(cause, rankNum, grade, totalScore, finalComment) {
   if (!c) return;
   const memo = (document.getElementById('reportMemoIn')?.value || '').trim();
   const nowDate = new Date().toLocaleString('ko-KR');
-  const rawLogs = Array.isArray(fullSessionChatLog) ? fullSessionChatLog : [];
+ const rawLogs = (Array.isArray(fullSessionChatLog) ? fullSessionChatLog : []).filter(item =>
+    item && item.zoneName !== 'wait' && !String(item.text || '').startsWith('data:image/')
+  );
   const isMono = currentUiTheme === 'mono';
 
   const zoneGroups = new Map();
@@ -7800,7 +7824,10 @@ function bindGameRealtime() {
         }
         return;
       }
-
+// 대기실 전용 패킷 및 이미지 Base64 데이터 원천 차단
+      const ignoredTypes = new Set(['wait_avatar', 'wait_chat', 'wait_opt', 'game_start_signal', 'room_deleted', 'story_done']);
+      if (ignoredTypes.has(msg.msg_type) || String(msg.zone || '').trim() === 'wait') return;
+      if (typeof msg.content === 'string' && msg.content.startsWith('data:image/')) return;
       if (String(msg.sender || '').trim() !== String(myName || '').trim()) {
         const targetZone = msgZone || myZone;
         const zObj = ISLAND_ZONES.find(x => x.id === targetZone);
