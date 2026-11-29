@@ -156,7 +156,7 @@
         <div class="detail-sub" style="color:#9ab4e6;" id="detailRecordLine">0회 · 1위 0 · 최고 -</div>
       </div>
     </div>
- <div class="detail-meta-row" style="flex-direction:column; align-items:stretch; gap:6px; background:#101729; border:1px solid #526a9c; padding:8px;">
+    <div class="detail-meta-row" style="flex-direction:column; align-items:stretch; gap:6px; background:#101729; border:1px solid #526a9c; padding:8px;">
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <span style="color:#8eb8ff; font-size:12px;">순위 기록 (최근 15회)</span>
         <span style="color:#96add9; font-size:11px;" id="detailAcctLine">계정</span>
@@ -232,7 +232,6 @@
           </div>
         </div>
 
-        <!-- 솔로 모드 선택 + 시작 -->
         <div style="display:flex; gap:6px; margin-top:10px; align-items:center;">
           <select id="soloGameModeIn" class="txt-input" style="width:150px; padding:8px; font-size:12px;">
             <option value="adult">성인식 (최후의 1인)</option>
@@ -256,7 +255,7 @@
   </div>
 </div>
 
-<!-- 6-2. 멀티플레이 대기실 (최대 8명) -->
+<!-- 6-2. 멀티플레이 대기실 -->
 <div class="view" id="viewWaitRoom">
   <div class="frame-box wait-wrap">
     <div class="ivory-strip">대기실</div>
@@ -264,16 +263,11 @@
       <span id="waitRoomBanner">[대기실] · 방 코드 #----</span>
       <button type="button" class="btn-navy" style="padding:3px 8px; font-size:11px;" onclick="copyWaitRoomCode()">코드 복사</button>
     </div>
-<div class="wait-opts-compact" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; border:1px solid #6f89bd; padding:5px 8px; margin-bottom:8px; font-size:11px;">
+    <div class="wait-opts-compact" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; border:1px solid #6f89bd; padding:5px 8px; margin-bottom:8px; font-size:11px;">
       <span style="display:inline-flex; align-items:center; gap:3px;">
         <strong style="opacity:0.8;">모드</strong>
         <button type="button" class="ref-mini-btn on" id="optModeAdult" onclick="setWaitOption('gameMode', 'adult')">성인식</button>
         <button type="button" class="ref-mini-btn" id="optModeLover" onclick="setWaitOption('gameMode', 'lover')">연인식</button>
-      </span>
-      <span style="display:inline-flex; align-items:center; gap:3px;">
-        <strong style="opacity:0.8;">배치</strong>
-        <button type="button" class="ref-mini-btn on" id="optSpawnRandom" onclick="setWaitOption('spawnMode', 'random')">무작위</button>
-        <button type="button" class="ref-mini-btn" id="optSpawnSchool" onclick="setWaitOption('spawnMode', 'school')">폐교</button>
       </span>
       <span style="display:inline-flex; align-items:center; gap:3px;">
         <strong style="opacity:0.8;">유령</strong>
@@ -299,25 +293,22 @@
       <input type="text" id="waitChatInput" placeholder="대기실 채팅 입력..." onkeydown="if(event.key==='Enter') postWaitChat()">
       <button type="button" class="btn-ivory" style="padding:5px 12px;" onclick="postWaitChat()">전송</button>
     </div>
-<div class="wait-bot-btns">
+    <div class="wait-bot-btns">
       <button type="button" class="btn-navy" onclick="leaveWaitRoom()">나가기</button>
       <button type="button" class="btn-ivory" id="waitMainActionBtn">시작하기</button>
     </div>
   </div>
 </div>
 
-<!-- 7. 인게임 -->
+<!-- 7. 인게임 (2단 정중앙 레이아웃 복원 + 우측 하단 패널 모드별 통합) -->
 <div class="view" id="viewGame">
   <div class="ref-shell">
     <div class="ref-left">
       <div class="ref-alive-banner" id="refAliveBanner">남은 인원수 : 32명</div>
 
       <div class="ref-clock-box">
-        <span id="refClockText">1일차 08:00 (낮)</span>
-        <span style="display:flex;gap:3px;">
-          <button type="button" class="ref-mini-btn" id="refBgmBtn" onclick="toggleBgm()">BGM</button>
-          <input type="range" class="bgm-vol-slider" id="gameBgmVol" min="0" max="100" value="75" style="width:52px;" title="BGM 볼륨" oninput="setBgmVolume(this.value)">
-        </span>
+        <span id="refClockText" style="white-space:nowrap;">1일차 08:00 (낮)</span>
+        <button type="button" class="ref-mini-btn" id="refBgmBtn" onclick="toggleBgm()">BGM</button>
       </div>
 
       <div class="ref-close-banner" id="refCloseBanner">다음 폐쇄 03분 30초 (남은 구역 22)</div>
@@ -364,7 +355,7 @@
 
         <div class="ref-panel">
           <div class="ref-chat-head">
-            <span>채팅 (현재 구역)</span>
+            <span id="refChatHeadTitle">채팅 (현재 구역)</span>
             <span class="ref-chat-tabs">
               <button type="button" class="ref-tab-btn on" id="btnNpcLineToggle" onclick="toggleNpcChatVisibility()">NPC 대사: ON</button>
             </span>
@@ -397,10 +388,11 @@
         </div>
 
         <div class="ref-panel">
-          <div class="ref-panel-bar">동료</div>
+          <div class="ref-panel-bar" id="refAllyPanelTitle">동료</div>
           <div class="ref-line-area" style="padding:6px;">
             <div id="refAllyList"><div class="ref-ally-empty">아직 동료가 없다</div></div>
             <div class="ref-ally-menu" id="refAllyMenu" style="display:none;"></div>
+            <div class="ref-user-strip" id="refUserStatusStrip" style="margin-top:6px;"></div>
           </div>
         </div>
       </div>
@@ -413,7 +405,7 @@
   </div>
 </div>
 
-<!-- 중앙 모달 (돌발 / 전투 / 전리품) -->
+<!-- 중앙 모달 (돌발 / 전투 / 전리품 / 커스텀 확인창) -->
 <div class="center-modal-backdrop" id="centerModal">
   <div class="center-modal-box" id="centerModalBox"></div>
 </div>

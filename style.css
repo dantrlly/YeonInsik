@@ -84,7 +84,7 @@ box-shadow: inset 2px 2px 0 #b8af98, 0 1px 0 #6f7f9e;
 background: #1d2947;
 color: #dce8ff;
 border: 2px solid #6f89bd;
-box-shadow: inset 1px 1px 0 #364b7a, 0 2px 0 #090d18;
+box-shadow: inset 1px 1px 0 #364b7a, 2px 2px 0 #090d18;
 padding: 6px 10px;
 font-size: 12px;
 cursor: pointer;
@@ -304,26 +304,27 @@ margin-top: 10px;
 .wait-slot-card {
 background: #1b2642;
 border: 2px solid #eae2ce;
-padding: 8px;
+padding: 6px 8px;
 display: grid;
 grid-template-columns: 44px minmax(0, 1fr);
 gap: 8px;
 align-items: center;
-min-height: 88px;
+min-height: 62px;
 }
 .wait-slot-av {
 width: 44px; height: 44px;
 background: #eae2ce; color: #141c30; border: 1px solid #141c30;
 display: flex; align-items: center; justify-content: center; font-size: 18px;
+overflow: hidden;
 }
 .wait-slot-empty {
 background: #0e1424; border: 2px dashed #6f89bd; color: #8eb8ff;
-min-height: 88px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+min-height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center;
 text-align: center; font-size: 12px;
 }
 .wait-slot-closed {
 background: #0b101d; border: 2px solid #2b3859; color: #526a9c;
-min-height: 88px; display: flex; align-items: center; justify-content: center; font-size: 11px;
+min-height: 62px; display: flex; align-items: center; justify-content: center; font-size: 11px;
 }
 .wait-badge {
 display: inline-block; padding: 1px 6px; font-size: 10px;
@@ -395,8 +396,14 @@ display: flex; align-items: center; justify-content: center; font-size: 22px; ov
 background: #141c30; color: #eae2ce; text-align: center;
 padding: 3px; font-size: 12px; margin: 6px 0 5px;
 }
-.ref-bag-list { max-height: 224px; overflow-y: auto; }
+
+/* 가방 5개까지 자연스럽게 확장 후 6개부터 스크롤 */
+.ref-bag-list {
+max-height: 222px;
+overflow-y: auto;
+}
 .ref-bag-item { border-bottom: 1px dashed #9c927d; padding-bottom: 4px; margin-bottom: 4px; font-size: 11px; }
+.ref-bag-item:last-child { margin-bottom: 0; }
 .ref-bag-top { display: flex; justify-content: space-between; align-items: center; }
 .ref-bag-btns { display: flex; gap: 3px; }
 .ref-mini-btn {
@@ -408,19 +415,66 @@ padding: 1px 5px; font-size: 10px; cursor: pointer;
 .ref-mini-btn.on:hover:not(:disabled) { background: #f6f1e3; }
 .ref-mini-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-.ref-ally-empty { font-size: 11px; color: #96add9; }
+/* 동료 / 연인 카드 및 아코디언 메뉴 (접혔을 때와 펼쳤을 때 동일 크기 고정) */
+.ref-ally-empty { font-size: 11px; color: #96add9; padding: 4px 2px; }
 .ref-ally-card {
-background: #18233d; border: 1px solid #6f89bd; padding: 5px; margin-bottom: 4px;
-display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 6px; font-size: 11px; cursor: pointer;
+background: #1d2b4a;
+border: 2px solid #eae2ce;
+padding: 6px;
+margin-bottom: 4px;
+display: grid;
+grid-template-columns: 34px minmax(0, 1fr);
+gap: 7px;
+font-size: 11px;
+cursor: pointer;
+align-items: center;
 }
-.ref-ally-card:hover, .ref-ally-card.selected { border-color: #eae2ce; background: #223154; }
-.ref-ally-menu { background: #141c30; border-top: 1px dashed #6f89bd; padding-top: 6px; margin-top: 4px; }
-.ref-ally-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-top: 4px; }
+.ref-ally-card:hover {
+background: #24355c;
+}
+.ref-ally-card.selected {
+background: #233359;
+border-color: #eae2ce;
+margin-bottom: 0;
+}
+.ref-ally-menu {
+background: #0f1628;
+border: 2px solid #eae2ce;
+border-top: 1px dashed #5c75a8;
+padding: 6px;
+margin-top: 0;
+margin-bottom: 6px;
+}
+.ref-ally-stat-box {
+font-size: 10px;
+color: #dce8ff;
+line-height: 1.5;
+background: #141e36;
+padding: 5px 6px;
+border: 1px solid #4c6494;
+margin-bottom: 5px;
+word-break: keep-all;
+}
+.ref-ally-grid {
+display: grid;
+grid-template-columns: 1fr 1fr;
+gap: 4px;
+}
 .ref-ally-act-btn {
-background: #8ea3cc; color: #141c30; border: 1px solid #141c30;
-padding: 3px 4px; font-size: 10px; cursor: pointer; text-align: center;
+background: #8ea3cc;
+color: #141c30;
+border: 1px solid #090d18;
+padding: 5px 3px;
+font-size: 10px;
+cursor: pointer;
+text-align: center;
+white-space: nowrap;
+overflow: hidden;
+text-overflow: ellipsis;
 }
-.ref-ally-act-btn:hover:not(:disabled) { background: #eae2ce; }
+.ref-ally-act-btn:hover:not(:disabled) {
+background: #eae2ce;
+}
 
 .ref-right {
 position: relative;
@@ -439,6 +493,90 @@ position: relative; border: 1px solid #090d18;
 }
 .ref-marquee-track { display: inline-block; white-space: nowrap; animation: tickerMarquee 18s linear infinite; }
 .ref-marquee.alert-mode { background: #1d2947; color: #f6f1e3; border: 2px solid #eae2ce; }
+
+/* 참가자 슬림 상자 디자인 */
+.ref-user-strip {
+display: flex;
+flex-direction: column;
+gap: 4px;
+}
+.ref-user-strip:empty {
+display: none;
+}
+.ref-user-pill {
+width: 100%;
+background: #18233e;
+color: #eae2ce;
+border: 1px solid #4d6494;
+padding: 4px 6px;
+display: grid;
+grid-template-columns: 26px minmax(0, 1fr);
+gap: 6px;
+align-items: center;
+transition: opacity 0.25s, filter 0.25s;
+}
+.ref-user-pill.dead {
+background: #0f1422;
+border-color: #2f3952;
+opacity: 0.42;
+filter: grayscale(100%);
+}
+.ref-user-pill-av {
+width: 26px;
+height: 26px;
+background: #101729;
+color: #eae2ce;
+border: 1px solid #6f89bd;
+display: flex;
+align-items: center;
+justify-content: center;
+font-size: 11px;
+overflow: hidden;
+}
+.ref-user-pill-av img { width: 100%; height: 100%; object-fit: cover; }
+.ref-user-pill-top {
+display: flex;
+justify-content: space-between;
+align-items: center;
+font-size: 11px;
+color: #f5efe2;
+white-space: nowrap;
+overflow: hidden;
+}
+.ref-user-seal {
+background: #eae2ce;
+color: #141c30;
+border: 1px solid #090d18;
+padding: 0 4px;
+font-size: 9px;
+margin-left: 3px;
+flex-shrink: 0;
+}
+.ref-user-pill.dead .ref-user-seal {
+background: #475066;
+color: #c5cddf;
+}
+.ref-user-pill-bar {
+height: 4px;
+background: #0c1222;
+border: 1px solid #4d6494;
+margin: 3px 0 2px;
+}
+.ref-user-pill-fill {
+height: 100%;
+background: #eae2ce;
+transition: width 0.2s;
+}
+.ref-user-pill.dead .ref-user-pill-fill {
+background: #4e566b;
+}
+.ref-user-pill-sub {
+display: flex;
+justify-content: space-between;
+font-size: 10px;
+color: #9bb6eb;
+}
+
 .ref-top-grid {
 display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
 gap: 8px; margin-bottom: 8px; align-items: stretch;
@@ -528,7 +666,7 @@ padding: 4px 6px; font-size: 12px; cursor: pointer; text-align: center; flex-shr
 .ref-near-sub { font-size: 10px; color: #9ab4e6; }
 .ref-near-btns { display: flex; gap: 3px; margin-top: 3px; flex-wrap: wrap; }
 .ref-line-area {
-padding: 8px; font-size: 11px; line-height: 1.5;
+padding: 6px; font-size: 11px; line-height: 1.5;
 height: 196px; max-height: 196px; overflow-y: auto; color: #dce8ff; user-select: text;
 }
 .ref-status-strip {
@@ -537,16 +675,19 @@ display: flex; justify-content: space-between; align-items: center; gap: 8px; fl
 }
 .ref-hearts-dark { color: #9ec2ff; font-size: 10px; letter-spacing: 0.5px; }
 
-/* 중앙 모달 팝업 (돌발 / 전투 / 전리품) */
+/* 중앙 모달 팝업 (돌발 / 전투 / 전리품 / 커스텀 확인창) */
 .center-modal-backdrop {
-position: fixed; inset: 0; background: rgba(6, 10, 20, 0.68);
-display: none; align-items: center; justify-content: center; z-index: 50; padding: 14px;
+position: fixed; inset: 0; background: rgba(6, 10, 20, 0.72);
+display: none; align-items: center; justify-content: center; z-index: 100; padding: 14px;
 }
 .center-modal-backdrop.open { display: flex; }
 .center-modal-box {
 width: 680px; max-width: 100%; background: #eae2ce; color: #141c30;
 border: 3px solid #141c30; box-shadow: 0 0 0 3px #eae2ce, 0 10px 28px rgba(0,0,0,0.65);
 padding: 10px;
+}
+.center-modal-box.confirm-sm {
+width: 440px;
 }
 .modal-top-bar {
 background: #141c30; color: #eae2ce; text-align: center;
@@ -613,18 +754,30 @@ display: none; align-items: center; justify-content: center; z-index: 70; paddin
 position: relative; width: 620px; max-width: 100%; background: #eae2ce; color: #141c30;
 border: 3px solid #141c30; box-shadow: 0 0 0 3px #eae2ce; padding: 16px;
 }
-.report-title { text-align: center; font-size: 20px; margin-bottom: 12px; }
-.report-top { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; margin-bottom: 12px; }
+.report-title {
+text-align: center;
+font-size: 19px;
+margin-bottom: 12px;
+padding: 0 36px;
+line-height: 1.35;
+}
+.report-top {
+display: grid;
+grid-template-columns: 96px minmax(0, 1fr);
+gap: 14px;
+margin-bottom: 12px;
+padding-right: 78px;
+}
 .report-portrait {
 width: 96px; height: 96px; border: 2px solid #141c30; background: #182036; color: #eae2ce;
 display: flex; align-items: center; justify-content: center; font-size: 32px; overflow: hidden;
 }
 .report-portrait img { width: 100%; height: 100%; object-fit: cover; }
 .report-grade-stamp {
-position: absolute; top: 52px; right: 24px; width: 66px; height: 66px;
+position: absolute; top: 50px; right: 16px; width: 64px; height: 64px;
 border: 3px solid #141c30; display: flex; flex-direction: column;
 align-items: center; justify-content: center; transform: rotate(-12deg);
-background: rgba(234, 226, 206, 0.92);
+background: rgba(234, 226, 206, 0.94);
 }
 .report-bars { border-top: 2px solid #141c30; border-bottom: 2px solid #141c30; padding: 10px 0; margin-bottom: 10px; }
 .report-bar-row {
@@ -634,20 +787,50 @@ font-size: 11px; margin-bottom: 6px;
 .report-bar-track { height: 10px; background: #cfc6b2; border: 1px solid #141c30; }
 .report-bar-fill { height: 100%; background: #141c30; width: 0%; transition: width 0.45s ease; }
 
+.report-card .txt-input {
+background: #f5f0e3;
+color: #141c30;
+border: 2px solid #141c30;
+box-shadow: inset 1px 1px 0 #cfc6b2;
+}
+.report-card .txt-input::placeholder {
+color: #6f6756;
+}
+.report-close-x {
+position: absolute;
+top: 10px;
+right: 12px;
+background: #141c30;
+color: #eae2ce;
+border: 2px solid #141c30;
+width: 26px;
+height: 26px;
+font-size: 14px;
+line-height: 1;
+cursor: pointer;
+display: flex;
+align-items: center;
+justify-content: center;
+padding: 0;
+}
+.report-close-x:hover {
+background: #293b66;
+}
+
 @media (max-width: 900px) {
 .ref-shell { grid-template-columns: 1fr; }
 .ref-top-grid, .ref-bot-grid { grid-template-columns: 1fr; height: auto; }
 .rec-body, .lobby-2col { grid-template-columns: 1fr; }
 }
-/* ================= 모노 테마 (#E0E0DE 배경 / #2D2D2D 검정) 100% 통합 ================= */
+
+/* ================= 모노 테마 (#E0E0DE 배경 / #2D2D2D 검정) ================= */
 body.theme-mono {
-  background: #E0E0DE !important;
-  color: #2D2D2D !important;
+background: #E0E0DE !important;
+color: #2D2D2D !important;
 }
 
-/* 1. 모든 인라인 하늘색/아이보리색 글자 강제 검정(#2D2D2D) 통일 */
 body.theme-mono * {
-  color: #2D2D2D;
+color: #2D2D2D;
 }
 body.theme-mono [style*="color:#8eb8ff"],
 body.theme-mono [style*="color: #8eb8ff"],
@@ -669,24 +852,24 @@ body.theme-mono [style*="color:#ffffff"],
 body.theme-mono [style*="color: #ffffff"],
 body.theme-mono [style*="color:#ffb4a2"],
 body.theme-mono [style*="color: #ffb4a2"] {
-  color: #2D2D2D !important;
+color: #2D2D2D !important;
 }
 
-/* 2. 인라인 남색/어두운 배경 박스 강제 밝은 모노 배경 통일 */
 body.theme-mono [style*="background:#101729"],
 body.theme-mono [style*="background: #101729"],
 body.theme-mono [style*="background:#141c30"],
 body.theme-mono [style*="background: #141c30"],
+body.theme-mono [style*="background:#141e36"],
+body.theme-mono [style*="background: #141e36"],
 body.theme-mono [style*="background:#182036"],
 body.theme-mono [style*="background: #182036"],
 body.theme-mono [style*="background:#293b66"],
 body.theme-mono [style*="background: #293b66"] {
-  background: #D6D6D3 !important;
-  color: #2D2D2D !important;
-  border-color: #2D2D2D !important;
+background: #D6D6D3 !important;
+color: #2D2D2D !important;
+border-color: #2D2D2D !important;
 }
 
-/* 3. 주요 컨테이너 프레임 */
 body.theme-mono .frame-box,
 body.theme-mono .rec-pane,
 body.theme-mono .ref-panel,
@@ -701,14 +884,14 @@ body.theme-mono .room-item,
 body.theme-mono .char-pick-card,
 body.theme-mono .wait-slot-card,
 body.theme-mono .ref-ally-card,
-body.theme-mono .ref-ally-menu {
-  background: #E0E0DE !important;
-  color: #2D2D2D !important;
-  border-color: #2D2D2D !important;
-  box-shadow: 0 0 0 2px #E0E0DE, inset 0 0 0 1px #2D2D2D !important;
+body.theme-mono .ref-ally-menu,
+body.theme-mono .ref-ally-stat-box {
+background: #E0E0DE !important;
+color: #2D2D2D !important;
+border-color: #2D2D2D !important;
+box-shadow: none !important;
 }
 
-/* 4. 상단 타이틀 바 & 헤더 스트립 (검정 배경 + 밝은 글씨) */
 body.theme-mono .ivory-strip,
 body.theme-mono .ref-alive-banner,
 body.theme-mono .ref-panel-bar,
@@ -717,10 +900,10 @@ body.theme-mono .ref-char-head,
 body.theme-mono .ref-bag-title,
 body.theme-mono .ref-marquee,
 body.theme-mono .modal-top-bar {
-  background: #2D2D2D !important;
-  color: #E0E0DE !important;
-  border-color: #2D2D2D !important;
-  box-shadow: none !important;
+background: #2D2D2D !important;
+color: #E0E0DE !important;
+border-color: #2D2D2D !important;
+box-shadow: none !important;
 }
 body.theme-mono .ivory-strip *,
 body.theme-mono .ref-alive-banner *,
@@ -730,62 +913,59 @@ body.theme-mono .ref-char-head *,
 body.theme-mono .ref-bag-title *,
 body.theme-mono .ref-marquee *,
 body.theme-mono .modal-top-bar * {
-  color: #E0E0DE !important;
+color: #E0E0DE !important;
 }
 
-/* 5. 카드 및 팝업 모달 */
 body.theme-mono .ref-char-card,
 body.theme-mono .center-modal-box,
 body.theme-mono .report-card {
-  background: #E0E0DE !important;
-  color: #2D2D2D !important;
-  border-color: #2D2D2D !important;
-  box-shadow: 0 0 0 2px #2D2D2D !important;
+background: #E0E0DE !important;
+color: #2D2D2D !important;
+border-color: #2D2D2D !important;
+box-shadow: 0 0 0 2px #2D2D2D !important;
 }
 
-/* 6. 주요 버튼 (검정 배경 + 밝은 글씨) */
 body.theme-mono .btn-ivory,
 body.theme-mono .ref-act-btn,
 body.theme-mono .ref-send-btn,
 body.theme-mono .sq-btn,
-body.theme-mono .modal-act-btn {
-  background: #2D2D2D !important;
-  color: #E0E0DE !important;
-  border-color: #2D2D2D !important;
-  box-shadow: inset 1px 1px 0 #555555, 0 2px 0 #1a1a1a !important;
+body.theme-mono .modal-act-btn,
+body.theme-mono .report-close-x {
+background: #2D2D2D !important;
+color: #E0E0DE !important;
+border-color: #2D2D2D !important;
+box-shadow: inset 1px 1px 0 #555555, 0 2px 0 #1a1a1a !important;
 }
 body.theme-mono .btn-ivory *,
 body.theme-mono .ref-act-btn *,
 body.theme-mono .ref-send-btn *,
 body.theme-mono .modal-act-btn * {
-  color: #E0E0DE !important;
+color: #E0E0DE !important;
 }
 body.theme-mono .btn-ivory:hover:not(:disabled),
 body.theme-mono .ref-act-btn:hover:not(:disabled),
 body.theme-mono .modal-act-btn:hover:not(:disabled) {
-  background: #424242 !important;
+background: #424242 !important;
 }
 
-/* 7. 보조 버튼 (밝은 배경 + 검정 글씨) */
 body.theme-mono .btn-navy,
 body.theme-mono .ref-mini-btn,
 body.theme-mono .ref-tab-btn,
 body.theme-mono .club-btn,
 body.theme-mono .ref-ally-act-btn {
-  background: #E0E0DE !important;
-  color: #2D2D2D !important;
-  border-color: #2D2D2D !important;
-  box-shadow: none !important;
+background: #E0E0DE !important;
+color: #2D2D2D !important;
+border-color: #2D2D2D !important;
+box-shadow: none !important;
 }
 body.theme-mono .btn-navy.on,
 body.theme-mono .ref-mini-btn.on,
 body.theme-mono .ref-tab-btn.on,
 body.theme-mono .club-btn.on {
-  background: #2D2D2D !important;
-  color: #E0E0DE !important;
+background: #2D2D2D !important;
+color: #E0E0DE !important;
 }
 
-/* 8. 입력창, 채팅 말풍선, 전리품 칸 */
 body.theme-mono .txt-input,
 body.theme-mono .ref-chat-foot input,
 body.theme-mono .wait-chat-foot input,
@@ -795,40 +975,51 @@ body.theme-mono .bat-pop-log,
 body.theme-mono .loot-pane,
 body.theme-mono .loot-slot,
 body.theme-mono .ref-chat-bubble,
-body.theme-mono .ref-chat-row.player-row .ref-chat-bubble {
-  background: #EBEBE9 !important;
-  color: #2D2D2D !important;
-  border-color: #2D2D2D !important;
-  box-shadow: none !important;
+body.theme-mono .ref-chat-row.player-row .ref-chat-bubble,
+body.theme-mono .ref-user-pill {
+background: #EBEBE9 !important;
+color: #2D2D2D !important;
+border-color: #2D2D2D !important;
+box-shadow: none !important;
+}
+body.theme-mono .ref-user-pill.dead {
+background: #C8C8C5 !important;
+border-color: #7A7A78 !important;
+opacity: 0.45 !important;
+}
+body.theme-mono .ref-user-seal {
+background: #2D2D2D !important;
+color: #E0E0DE !important;
+border-color: #2D2D2D !important;
 }
 
-/* 9. 빈 슬롯 및 지도 외곽 */
 body.theme-mono .ref-chat-foot,
 body.theme-mono .ref-map-wrap,
 body.theme-mono .dashed-add-slot,
 body.theme-mono .wait-slot-empty,
 body.theme-mono .wait-slot-closed {
-  background: #D5D5D2 !important;
-  color: #2D2D2D !important;
-  border-color: #2D2D2D !important;
+background: #D5D5D2 !important;
+color: #2D2D2D !important;
+border-color: #2D2D2D !important;
 }
 
-/* 10. 게이지바 및 초상화 박스 */
 body.theme-mono .ref-gauge-fill-hp,
 body.theme-mono .ref-gauge-fill-hg,
 body.theme-mono .report-bar-fill,
 body.theme-mono .bat-pop-seg.on,
-body.theme-mono .sq-pip.fill {
-  background: #2D2D2D !important;
+body.theme-mono .sq-pip.fill,
+body.theme-mono .ref-user-pill-fill {
+background: #2D2D2D !important;
 }
 body.theme-mono .ref-gauge-track,
 body.theme-mono .report-bar-track,
-body.theme-mono .bat-pop-seg {
-  background: #C8C8C5 !important;
-  border-color: #2D2D2D !important;
+body.theme-mono .bat-pop-seg,
+body.theme-mono .ref-user-pill-bar {
+background: #C8C8C5 !important;
+border-color: #2D2D2D !important;
 }
 body.theme-mono .bgm-vol-slider {
-  accent-color: #2D2D2D !important;
+accent-color: #2D2D2D !important;
 }
 body.theme-mono .ref-portrait-sq,
 body.theme-mono .mini-portrait,
@@ -836,113 +1027,102 @@ body.theme-mono .detail-portrait,
 body.theme-mono .report-portrait,
 body.theme-mono .ref-chat-av,
 body.theme-mono .wait-slot-av,
-body.theme-mono .plus-avatar {
-  background: #2D2D2D !important;
-  color: #E0E0DE !important;
-  border-color: #2D2D2D !important;
+body.theme-mono .plus-avatar,
+body.theme-mono .ref-user-pill-av {
+background: #2D2D2D !important;
+color: #E0E0DE !important;
+border-color: #2D2D2D !important;
 }
 body.theme-mono .ref-loc-tag,
 body.theme-mono #globalThemeBar {
-  background: #E0E0DE !important;
-  color: #2D2D2D !important;
-  border-color: #2D2D2D !important;
+background: #E0E0DE !important;
+color: #2D2D2D !important;
+border-color: #2D2D2D !important;
 }
 
-/* 11. 컷신 모달 (모노 테마 전용) */
 body.theme-mono #cutsceneModal {
-  background: #E0E0DE !important;
+background: #E0E0DE !important;
 }
 body.theme-mono #cutsceneBox,
 body.theme-mono #cutsceneVisualBox {
-  background: #E0E0DE !important;
-  color: #2D2D2D !important;
-  border-color: #2D2D2D !important;
+background: #E0E0DE !important;
+color: #2D2D2D !important;
+border-color: #2D2D2D !important;
 }
 body.theme-mono #cutsceneVisualBox * {
-  color: #2D2D2D !important;
+color: #2D2D2D !important;
 }
 body.theme-mono #cutsceneTextBox {
-  background: #2D2D2D !important;
-  color: #E0E0DE !important;
-  border-color: #2D2D2D !important;
+background: #2D2D2D !important;
+color: #E0E0DE !important;
+border-color: #2D2D2D !important;
 }
 body.theme-mono #cutsceneTextBox * {
-  color: #E0E0DE !important;
+color: #E0E0DE !important;
 }
 body.theme-mono .logo-big {
-  color: #2D2D2D !important;
-  text-shadow: 2px 2px 0 #BDBDBA !important;
-  -webkit-font-smoothing: antialiased !important;
+color: #2D2D2D !important;
+text-shadow: 2px 2px 0 #BDBDBA !important;
+-webkit-font-smoothing: antialiased !important;
 }
-/* ================= 모노 테마 전투 미니창 색상 패치 ================= */
+
 body.theme-mono .bat-mini-fighter,
 body.theme-mono [style*="background:#eae2ce"],
 body.theme-mono [style*="background: #eae2ce"] {
-  background: #EBEBE9 !important;
-  color: #2D2D2D !important;
-  border: 1px solid #2D2D2D !important;
-  box-shadow: none !important;
+background: #EBEBE9 !important;
+color: #2D2D2D !important;
+border: 1px solid #2D2D2D !important;
+box-shadow: none !important;
 }
 body.theme-mono .bat-mini-av {
-  background: #2D2D2D !important;
-  color: #E0E0DE !important;
-  border: 1px solid #2D2D2D !important;
+background: #2D2D2D !important;
+color: #E0E0DE !important;
+border: 1px solid #2D2D2D !important;
 }
 body.theme-mono .bat-mini-bar {
-  background: #C8C8C5 !important;
-  border: 1px solid #2D2D2D !important;
+background: #C8C8C5 !important;
+border: 1px solid #2D2D2D !important;
 }
 body.theme-mono .bat-mini-fill {
-  background: #2D2D2D !important;
+background: #2D2D2D !important;
 }
-/* ================= 모노 테마 디테일 보완 (배지 · 기록 로그 · 동료 카드) ================= */
-
-/* 1. 캐릭터 상세 화면 순위 기록 배지 배경 밝게 고정 */
 body.theme-mono #detailRankHistoryVal span {
-  background: #EBEBE9 !important;
-  color: #2D2D2D !important;
-  border: 1px solid #2D2D2D !important;
+background: #EBEBE9 !important;
+color: #2D2D2D !important;
+border: 1px solid #2D2D2D !important;
 }
-
-/* 2. 인게임 기록(로그) 창 모든 줄 검정 글씨로 선명하게 표시 */
 body.theme-mono #refGameLog,
 body.theme-mono #refGameLog *,
 body.theme-mono .ref-log-area,
-body.theme-mono .ref-log-area * {
-  color: #2D2D2D !important;
-}
-
-/* 3. 모노 테마 동료 카드 테두리 겹침 및 글씨 잘림 방지 */
-body.theme-mono .ref-ally-card {
-  box-shadow: none !important;
-  border: 1px solid #2D2D2D !important;
-  padding: 6px 8px !important;
-  overflow: hidden !important;
-  box-sizing: border-box !important;
-}
-body.theme-mono .ref-ally-menu {
-  box-shadow: none !important;
-  border: 1px solid #2D2D2D !important;
-  padding: 6px 8px !important;
-  max-height: 210px !important;
-  overflow-y: auto !important;
-  box-sizing: border-box !important;
-}
-/* ... existing code ... */
-
-/* ================= 모노 테마 대기실 채팅창 글자색 보완 ================= */
+body.theme-mono .ref-log-area *,
 body.theme-mono #waitChatLog,
 body.theme-mono #waitChatLog *,
 body.theme-mono .wait-chat-box,
 body.theme-mono .wait-chat-box * {
 color: #2D2D2D !important;
 }
-/* ================= 대기실 옵션 바 슬림 정리 & 모노 테마 대응 ================= */
-body.theme-mono .wait-opts-compact {
-  border-color: #2D2D2D !important;
-  background: #EBEBE9 !important;
+body.theme-mono .ref-ally-card {
+border: 1px solid #2D2D2D !important;
+padding: 6px !important;
 }
-.wait-slot-card, .wait-slot-empty, .wait-slot-closed {
-  min-height: 62px !important;
-  padding: 6px 8px !important;
+body.theme-mono .ref-ally-menu {
+border: 1px solid #2D2D2D !important;
+border-top: 1px dashed #2D2D2D !important;
+padding: 6px !important;
+}
+body.theme-mono .wait-opts-compact {
+border-color: #2D2D2D !important;
+background: #EBEBE9 !important;
+}
+/* 투명 아바타 업로드 시 UI 원래 배경색이 자연스럽게 비치도록 처리 */
+.plus-avatar:has(img),
+.mini-portrait:has(img),
+.detail-portrait:has(img),
+.wait-slot-av:has(img),
+.ref-portrait-sq:has(img),
+.ref-chat-av:has(img),
+.ref-user-pill-av:has(img),
+.report-portrait:has(img),
+.chat-av:has(img) {
+  background: transparent !important;
 }
