@@ -233,9 +233,10 @@
         </div>
 
         <div style="display:flex; gap:6px; margin-top:10px; align-items:center;">
-          <select id="soloGameModeIn" class="txt-input" style="width:150px; padding:8px; font-size:12px;">
+          <select id="soloGameModeIn" class="txt-input" style="width:165px; padding:8px; font-size:12px;">
             <option value="adult">성인식 (최후의 1인)</option>
             <option value="lover">연인식 (최후의 한 쌍)</option>
+            <option value="infection">감염식 (좀비 생존)</option>
           </select>
           <button class="btn-ivory" style="flex:1;" onclick="startSoloMatch()">혼자 시작 (32인 즉시 시뮬레이션)</button>
         </div>
@@ -268,6 +269,7 @@
         <strong style="opacity:0.8;">모드</strong>
         <button type="button" class="ref-mini-btn on" id="optModeAdult" onclick="setWaitOption('gameMode', 'adult')">성인식</button>
         <button type="button" class="ref-mini-btn" id="optModeLover" onclick="setWaitOption('gameMode', 'lover')">연인식</button>
+        <button type="button" class="ref-mini-btn" id="optModeInfection" onclick="setWaitOption('gameMode', 'infection')">감염식</button>
       </span>
       <span style="display:inline-flex; align-items:center; gap:3px;">
         <strong style="opacity:0.8;">유령</strong>
@@ -430,5 +432,6 @@
   <div class="report-card" id="reportCard"></div>
 </div>
 <script src="game.js"></script>
+<script src="zombie.js"></script>
 </body>
 </html>
