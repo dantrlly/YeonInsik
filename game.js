@@ -5417,9 +5417,12 @@ function startGameLoops() {
           }
         }
 
-        const humanAliveCnt = play.players.filter(p => !p.is_npc && p.alive).length;
+
+ const humanAliveCnt = play.players.filter(p => !p.is_npc && p.alive).length;
         const baseClashProb = play.day === 1 ? 0.015 : (lateGame ? 0.085 : 0.045);
-        const randomClashProb = humanAliveCnt >= 4 ? baseClashProb * 0.45 : baseClashProb;
+        const randomClashProb = play.gameMode === 'infection'
+          ? 0
+          : (humanAliveCnt >= 4 ? baseClashProb * 0.45 : baseClashProb);
 
         if (aliveNpcs.length >= 2 && Math.random() < randomClashProb) {
           const attacker = aliveNpcs[Math.floor(Math.random() * aliveNpcs.length)];
@@ -5434,6 +5437,8 @@ function startGameLoops() {
 
             if (nextHp === 0) {
               victim.alive = false;
+              inBattlePlayersSet.delete(attacker.name);
+              inBattlePlayersSet.delete(victim.name);
               await sb.from('room_players').update({ hp: 0, alive: false }).eq('id', victim.id);
               const remCnt = Math.max(1, play.players.filter(p => p.alive).length);
               const news = `[속보] ${victim.name}이(가) ${attacker.name}에게 살해당했습니다. (생존 ${remCnt}명)`;
@@ -5482,6 +5487,17 @@ function startGameLoops() {
                   })
                 }]);
               }
+              // 12초 후에도 유저가 개입하지 않은 NPC 교전은 자동 종료하여 '교전중' 고착 방지
+              setTimeout(() => {
+                const targetClash = activeZoneClashes[clashId];
+                if (targetClash && !targetClash.ended && modalState.battleId !== clashId) {
+                  targetClash.ended = true;
+                  closedBattleIds.add(clashId);
+                  inBattlePlayersSet.delete(attacker.name);
+                  inBattlePlayersSet.delete(victim.name);
+                  refreshGameUI();
+                }
+              }, 12000);
             }
           }
         }

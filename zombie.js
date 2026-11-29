@@ -1,8 +1,8 @@
 // =========================================================================
-// 제 57회 감염식 (좀비 모드) v5.0 — zombie.js
+// 제 57회 감염식 (좀비 모드) v6.0 — zombie.js (전체 통합본)
 // =========================================================================
 
-// 1. 감염식 전용 신규 아이템 등록 (물림 방지 방어구 + 일반 등급 지혈템 포함)
+// 1. 감염식 전용 신규 아이템 등록
 (function registerInfectionItemsAndZones() {
   const survivorItems = [
     { name: '★ 항바이러스제', type: 'antivirus', val: 5, cures: ['감염', '잠복기', '중독'], rare: true, desc: '★ 희귀 · [감염/잠복기/변이체] 즉시 완치 + HP +5' },
@@ -245,7 +245,6 @@ if (typeof pickZoneLootItem === 'function') {
       const destroyPenalty = Math.min(0.60, (infectionState.destroyedCureCount || 0) * 0.05);
 
       if (infectionState.myRole === 'infected') {
-        // 좀비는 손전등 획득 불가 ('손전등' 제외)
         const zPoolNames = [
           '들짐승의 사체', '들짐승의 사체',
           '피 묻은 붕대 뭉치', '피 묻은 붕대 뭉치',
@@ -281,12 +280,10 @@ if (typeof pickZoneLootItem === 'function') {
           const meta = LOOT_ITEMS.find(i => i.name === nm);
           if (!meta || zombieExclusiveTypes.has(meta.type)) return;
 
-          // 낮 단서폐기 누적으로 인한 글로벌 드랍률 5%씩 영구 감소 적용
           if (CURE_CLUE_TYPES.has(meta.type) && destroyPenalty > 0) {
             if (Math.random() < destroyPenalty) return;
           }
 
-          // 항바이러스제 자체 출현 확률 대폭 하향
           if (meta.type === 'antivirus' && Math.random() > 0.35) return;
 
           let w = 5;
@@ -374,8 +371,10 @@ let infectionState = {
   infectedKillCount: 0,
   activePvpChase: null,
   zombieAmbientTimer: null,
+  hostSyncRetryTimer: null,
   chaseTimer: null,
-  chaseRemainSec: 6
+  chaseRemainSec: 6,
+  dayBattleContext: null // 낮 시간대 대결 맥락 저장
 };
 
 let activeZombieSyncChan = null;
@@ -393,6 +392,10 @@ function resetInfectionState() {
   if (infectionState.zombieAmbientTimer) {
     clearInterval(infectionState.zombieAmbientTimer);
     infectionState.zombieAmbientTimer = null;
+  }
+  if (infectionState.hostSyncRetryTimer) {
+    clearInterval(infectionState.hostSyncRetryTimer);
+    infectionState.hostSyncRetryTimer = null;
   }
   stopZombieChaseTimer();
   processedZombieEvtIds.clear();
@@ -425,8 +428,10 @@ function resetInfectionState() {
     infectedKillCount: 0,
     activePvpChase: null,
     zombieAmbientTimer: null,
+    hostSyncRetryTimer: null,
     chaseTimer: null,
-    chaseRemainSec: 6
+    chaseRemainSec: 6,
+    dayBattleContext: null
   };
 }
 
@@ -438,6 +443,10 @@ if (typeof cleanupAllInGameBackgroundTasks === 'function') {
       clearInterval(infectionState.zombieAmbientTimer);
       infectionState.zombieAmbientTimer = null;
     }
+    if (infectionState.hostSyncRetryTimer) {
+      clearInterval(infectionState.hostSyncRetryTimer);
+      infectionState.hostSyncRetryTimer = null;
+    }
     stopZombieChaseTimer();
     if (activeZombieSyncChan) {
       try { sb.removeChannel(activeZombieSyncChan); } catch (e) {}
@@ -445,6 +454,61 @@ if (typeof cleanupAllInGameBackgroundTasks === 'function') {
     }
   };
 }
+
+// =========================================================================
+// [버그 수정 #2] 모달 데드락 방지 — closeCenterModal 후킹 및 잔여 추격 상태 정리
+// =========================================================================
+if (typeof closeCenterModal === 'function') {
+  const _origCloseCenterModal = closeCenterModal;
+  closeCenterModal = function () {
+    stopZombieChaseTimer();
+    if (infectionState.activePvpChase && !infectionState.activePvpChase.resolved) {
+      infectionState.activePvpChase.resolved = true;
+      infectionState.activePvpChase = null;
+    }
+    setFleeingStatus(false);
+    modalState.zombiePredictedZoneId = null;
+    _origCloseCenterModal();
+  };
+}
+
+// =========================================================================
+// [버그 수정 #3] 아이템 버리기/사용하기 클릭 유실 방지 (1초 UI 리렌더 중 클릭 증발 차단)
+// =========================================================================
+let _bagActionLockTs = 0;
+
+if (typeof dropBagItem === 'function') {
+  const _origDropBagItem = dropBagItem;
+  dropBagItem = async function (idx) {
+    if (!play.me.alive || play.finished || isSleepingNow) return;
+    const now = Date.now();
+    if (now - _bagActionLockTs < 180) return;
+    _bagActionLockTs = now;
+    await _origDropBagItem(idx);
+  };
+}
+
+// 가방 목록 DOM에 pointerdown 위임을 걸어 1초 리렌더링 직전 클릭이 증발하지 않도록 보호
+(function bindSafeBagDelegation() {
+  document.addEventListener('pointerdown', (e) => {
+    const btn = e.target?.closest?.('#refBagList .ref-mini-btn');
+    if (!btn || btn.disabled) return;
+    const onclickAttr = btn.getAttribute('onclick') || '';
+    const dropMatch = onclickAttr.match(/dropBagItem\((\d+)\)/);
+    if (dropMatch) {
+      e.preventDefault();
+      e.stopPropagation();
+      dropBagItem(Number(dropMatch[1]));
+      return;
+    }
+    const useMatch = onclickAttr.match(/useBagItem\((\d+)\)/);
+    if (useMatch) {
+      e.preventDefault();
+      e.stopPropagation();
+      useBagItem(Number(useMatch[1]));
+    }
+  }, true);
+})();
 
 function isNightTimeNow() {
   const h = Math.floor((play.minutes % 1440) / 60);
@@ -560,14 +624,6 @@ if (typeof startMoveToZone === 'function') {
   };
 }
 
-if (typeof dropBagItem === 'function') {
-  const _origDropBagItem = dropBagItem;
-  dropBagItem = async function (idx) {
-    if (!play.me.alive || play.finished || isSleepingNow) return;
-    await _origDropBagItem(idx);
-  };
-}
-
 // 5. 비동료 불침번 요청 & 서주기 지원
 async function requestNonAllyGuard(targetName) {
   if (!play.me.alive || play.finished || isSleepingNow) return;
@@ -672,7 +728,7 @@ reloadWaitRoomMembers = async function () {
   }
 };
 
-// 7. 감염식 전용 돌발 이벤트 (일반 시비 걸기 완전 차단 & 인간 간 무의미한 교전 억제)
+// 7. 감염식 전용 돌발 이벤트 (일반 시비 걸기 차단)
 if (typeof openProvokeModal === 'function') {
   const _origOpenProvokeModal = openProvokeModal;
   openProvokeModal = function (targetId) {
@@ -757,7 +813,7 @@ triggerZoneClosure = async function () {
   await _origTriggerZoneClosure();
 };
 
-// 9. 탐색 후킹 (감염식 탐색 성공률 상향 + 좀비 무손전등 야간 조사 허용 + 오염 함정 발동)
+// 9. 탐색 후킹
 const _origActRefSearch = actRefSearch;
 actRefSearch = async function () {
   if (play.gameMode === 'infection' && play.me.alive && !play.finished && play.actionSec <= 0 && !isSleepingNow) {
@@ -840,7 +896,9 @@ actRefSearch = async function () {
   await _origActRefSearch();
 };
 
-// 10. 게임 시작(launchPlay) 후킹 — 진입 즉시 이전 판 좀비 상태 완전 초기화
+// =========================================================================
+// [버그 수정 #1] 게임 시작(launchPlay) 후킹 — 게스트 진영 누락 방지 재시도 폴링 및 즉시 UI 강제 반영
+// =========================================================================
 const _origLaunchPlay = launchPlay;
 launchPlay = async function (code, isHost, c, spawnNpcCount = null, isSolo = false, opts = {}) {
   resetInfectionState();
@@ -888,7 +946,7 @@ launchPlay = async function (code, isHost, c, spawnNpcCount = null, isSolo = fal
       aliveNpcs.slice(0, 2).forEach(n => chosenHosts.push(n.name));
     }
 
-    applyHostAssignments(chosenHosts);
+    applyHostAssignments(chosenHosts, false);
 
     if (!isSolo && code) {
       const optSync = {
@@ -909,10 +967,48 @@ launchPlay = async function (code, isHost, c, spawnNpcCount = null, isSolo = fal
       }]);
     }
   } else if (!isSolo && code) {
-    const { data: rSync } = await sb.from('rooms').select('banned_zones').eq('code', code).maybeSingle();
-    const savedOpt = Array.isArray(rSync?.banned_zones) ? rSync.banned_zones.find(x => x && x.__waitOpt) : null;
-    if (savedOpt && Array.isArray(savedOpt.infectionHosts) && savedOpt.infectionHosts.length > 0) {
-      applyHostAssignments(savedOpt.infectionHosts);
+    // 게스트는 즉시 생존자 기본 진영을 표기하면서, 방장의 숙주 배정 데이터를 최대 10초간 재조회하여 누락 원천 차단
+    infectionState.myRole = 'survivor';
+    const syncGuestHostInfo = async () => {
+      const { data: rSync } = await sb.from('rooms').select('banned_zones').eq('code', code).maybeSingle();
+      const savedOpt = Array.isArray(rSync?.banned_zones) ? rSync.banned_zones.find(x => x && x.__waitOpt) : null;
+      if (savedOpt && Array.isArray(savedOpt.infectionHosts) && savedOpt.infectionHosts.length > 0) {
+        applyHostAssignments(savedOpt.infectionHosts, false);
+        return true;
+      }
+      const { data: initMsgs } = await sb.from('room_messages')
+        .select('content')
+        .eq('room_code', code)
+        .eq('msg_type', 'p2p_evt')
+        .limit(30);
+      for (const m of (initMsgs || [])) {
+        try {
+          const parsed = JSON.parse(m.content);
+          if (parsed && parsed.kind === 'infection_init' && Array.isArray(parsed.hosts) && parsed.hosts.length > 0) {
+            applyHostAssignments(parsed.hosts, false);
+            return true;
+          }
+        } catch (e) {}
+      }
+      return false;
+    };
+
+    const syncedImmediately = await syncGuestHostInfo();
+    if (!syncedImmediately) {
+      let tries = 0;
+      infectionState.hostSyncRetryTimer = setInterval(async () => {
+        tries++;
+        if (play.finished || infectionState.infectedPool.size > 0 || tries > 15) {
+          clearInterval(infectionState.hostSyncRetryTimer);
+          infectionState.hostSyncRetryTimer = null;
+          return;
+        }
+        const ok = await syncGuestHostInfo();
+        if (ok) {
+          clearInterval(infectionState.hostSyncRetryTimer);
+          infectionState.hostSyncRetryTimer = null;
+        }
+      }, 700);
     }
   }
 
@@ -921,8 +1017,9 @@ launchPlay = async function (code, isHost, c, spawnNpcCount = null, isSolo = fal
   drawIslandMap();
 };
 
-function applyHostAssignments(hostNames) {
+function applyHostAssignments(hostNames, silent = false) {
   if (!Array.isArray(hostNames) || hostNames.length === 0) return;
+  const alreadyAssigned = infectionState.infectedPool.size > 0;
   const myName = getPickedChar()?.name;
   infectionState.infectedPool = new Set(hostNames);
   infectionState.initialInfectedCount = hostNames.length;
@@ -933,24 +1030,34 @@ function applyHostAssignments(hostNames) {
   });
 
   if (myName && infectionState.infectedPool.has(myName)) {
+    const wasAlreadyInfected = infectionState.myRole === 'infected';
     infectionState.myRole = 'infected';
-    infectionState.trapCharges = 1;
-    infectionState.huntProgressCount = 0;
-    const c = getPickedChar();
-    const sBon = Math.floor(((c?.str || 1) - 1) * 0.5);
-    play.me.weapon = { name: '맨손', baseAtk: 1, atk: 1 + sBon, kind: '근접', dura: null, maxDura: null, uid: null };
-    removeMyCondition('피로');
-    removeMyCondition('굶주림');
-    play.me.bag = [
-      ensureItemUid({ name: '★ 생체 파동 감지기', type: 'survivor_radar', uses: 3, rare: true, desc: '★ 희귀 · [감염자 전용] 섬 전체의 구역별 생존자 분포 스캔 (3회)' }),
-      ensureItemUid({ name: '들짐승의 사체', type: 'zombie_carrion', val: 8, rare: false, desc: '[감염자 전용] 숲속 짐승의 사체 · 변이 허기 +8 회복' }),
-      ensureItemUid({ name: '부식성 점액병', type: 'zombie_acid', rare: false, desc: '[감염자 전용] 현재 구역의 바리케이드 즉시 부식 파괴' })
-    ];
-    appendGameLog(`[${fmtClock()}] 【비밀 지령】 당신은 변이 바이러스 [보균자]입니다. 낮에는 인간처럼 위장하며 공작을 펼치고, 밤(18:00)에 각성하세요.`, true);
+    if (!wasAlreadyInfected) {
+      infectionState.trapCharges = 1;
+      infectionState.huntProgressCount = 0;
+      const c = getPickedChar();
+      const sBon = Math.floor(((c?.str || 1) - 1) * 0.5);
+      play.me.weapon = { name: '맨손', baseAtk: 1, atk: 1 + sBon, kind: '근접', dura: null, maxDura: null, uid: null };
+      removeMyCondition('피로');
+      removeMyCondition('굶주림');
+      play.me.bag = [
+        ensureItemUid({ name: '★ 생체 파동 감지기', type: 'survivor_radar', uses: 3, rare: true, desc: '★ 희귀 · [감염자 전용] 섬 전체의 구역별 생존자 분포 스캔 (3회)' }),
+        ensureItemUid({ name: '들짐승의 사체', type: 'zombie_carrion', val: 8, rare: false, desc: '[감염자 전용] 숲속 짐승의 사체 · 변이 허기 +8 회복' }),
+        ensureItemUid({ name: '부식성 점액병', type: 'zombie_acid', rare: false, desc: '[감염자 전용] 현재 구역의 바리케이드 즉시 부식 파괴' })
+      ];
+      if (!silent) {
+        appendGameLog(`[${fmtClock()}] 【비밀 지령】 당신은 변이 바이러스 [보균자]입니다. 낮에는 인간처럼 위장하며 공작을 펼치고, 밤(18:00)에 각성하세요.`, true);
+      }
+    }
   } else {
     infectionState.myRole = 'survivor';
-    appendGameLog(`[${fmtClock()}] 【감염식 규칙】 낮에는 모두가 평범한 인간처럼 보입니다. 밤(18:00)이 되면 감염자들이 각성하니 대비하세요.`, true);
+    if (!silent && !alreadyAssigned) {
+      appendGameLog(`[${fmtClock()}] 【감염식 규칙】 낮에는 모두가 평범한 인간처럼 보입니다. 밤(18:00)이 되면 감염자들이 각성하니 대비하세요.`, true);
+    }
   }
+  broadcastMyStateSync();
+  refreshGameUI();
+  drawIslandMap();
 }
 
 // 11. 오프닝 컷신 감염식 전용 분기
@@ -1059,7 +1166,7 @@ if (typeof talkNearNpc === 'function') {
   };
 }
 
-// 12. 낮 시간대 좀비 전용 비밀 공작(사보타주) 액션 3종 (단서폐기 시 방 전체 드랍률 5% 영구 감소 동기화)
+// 12. 낮 시간대 좀비 전용 비밀 공작(사보타주) 액션 3종
 async function doZombieDaySabotage(kind) {
   if (play.gameMode !== 'infection' || infectionState.myRole !== 'infected' || isNightTimeNow()) return;
   if (!play.me.alive || play.finished || isSleepingNow) return;
@@ -1140,147 +1247,195 @@ async function doZombieDaySabotage(kind) {
   refreshGameUI();
 }
 
-// 13. 좀비/생존자 NPC 실시간 행동 루프 (멀티 모드 좀비 NPC 억제 + 후반 방벽 확률 1.5배 상향 0.135)
+// 13. 좀비/생존자 NPC 실시간 행동 루프 (물려야만 감염 원칙 적용 & 비동기 병렬 처리로 프리징 방지)
+let _ambientLoopBusy = false;
+
 function startZombieAmbientLoop() {
   if (infectionState.zombieAmbientTimer) clearInterval(infectionState.zombieAmbientTimer);
   infectionState.zombieAmbientTimer = setInterval(async () => {
-    if (!infectionState.active || play.finished || play.paused) {
+    if (!infectionState.active || play.finished || play.paused || _ambientLoopBusy) {
       if (play.finished && infectionState.zombieAmbientTimer) {
         clearInterval(infectionState.zombieAmbientTimer);
         infectionState.zombieAmbientTimer = null;
       }
       return;
     }
+    _ambientLoopBusy = true;
 
-    if (!isNightTimeNow() && (play.me.allies || []).length > 0) {
-      play.me.allies.forEach(a => infectionState.formerAllies.add(a));
-    }
-
-    const alreadyPresentZombies = play.players.filter(p =>
-      p.alive && p.is_npc && p.zone === play.me.zone && isActiveZombieNow(p.name) && !isZombieBound(p.name)
-    );
-
-    if (play.host) {
-      const aliveNpcs = play.players.filter(p => p.is_npc && p.alive);
-      const aliveHumans = play.players.filter(p => p.alive && !infectionState.infectedPool.has(p.name));
-      const humanNpcs = aliveNpcs.filter(p => !infectionState.infectedPool.has(p.name));
-      const humanPlayerCnt = play.players.filter(p => !p.is_npc && p.alive).length;
-      const isMultiMatch = !play.isSolo && humanPlayerCnt >= 2;
-
-      // 2일차 이후 후반부 생존자 NPC 방벽 구축 확률 1.5배 상향 (0.09 -> 0.135)
-      const activeBarricadeCount = Object.values(infectionState.barricades).filter(v => v > 0).length;
-      const npcBarricadeProb = play.day >= 2
-        ? (isNightTimeNow() ? 0.135 : 0.085)
-        : (isNightTimeNow() ? 0.09 : 0.05);
-
-      if (humanNpcs.length > 0 && activeBarricadeCount < 6 && Math.random() < npcBarricadeProb) {
-        const builder = humanNpcs[Math.floor(Math.random() * humanNpcs.length)];
-        const bZone = builder.zone;
-        if (bZone && !play.banned.includes(bZone) && (infectionState.barricades[bZone] || 0) === 0) {
-          const dur = builder.club === '요리부' ? 3 : 2;
-          infectionState.barricades[bZone] = dur;
-          const zName = ISLAND_ZONES.find(z => z.id === bZone)?.name || bZone;
-          const buildMsg = `[바리케이드 구축] 누군가 [${zName}] 출입구를 단단히 봉쇄했다.`;
-          if (bZone === play.me.zone) zSfx.barricade();
-          await appendGameLog(`[${fmtClock()}] ${buildMsg}`, true);
-          if (!play.isSolo && play.code) {
-            await sb.from('room_messages').insert([{
-              room_code: play.code, sender: 'SYS', zone: 'all', msg_type: 'p2p_evt',
-              content: JSON.stringify({ kind: 'barricade_sync', zoneId: bZone, left: dur, destroyed: false, logMsg: buildMsg })
-            }]);
-          }
-          drawIslandMap();
-        }
+    try {
+      if (!isNightTimeNow() && (play.me.allies || []).length > 0) {
+        play.me.allies.forEach(a => infectionState.formerAllies.add(a));
       }
 
-      if (isNightTimeNow()) {
-        const zombieNpcs = aliveNpcs.filter(p => isActiveZombieNow(p.name) && !isZombieBound(p.name));
-        // 멀티 모드에서는 유저 간 대결 구도를 위해 좀비 NPC 이동 확률을 대폭 낮춤
-        const zombieNpcMoveProb = isMultiMatch ? 0.14 : 0.34;
+      const alreadyPresentZombies = play.players.filter(p =>
+        p.alive && p.is_npc && p.zone === play.me.zone && isActiveZombieNow(p.name) && !isZombieBound(p.name)
+      );
 
-        for (const zNpc of zombieNpcs) {
-          const zSt = getNpcState(zNpc.name);
-          const curZHunger = infectionState.npcZombieHunger[zNpc.name] ?? 70;
-          if (zSt && curZHunger <= 55) {
-            const carIdx = zSt.bag.findIndex(i => i.type === 'zombie_carrion' || i.type === 'zombie_pheromone');
-            if (carIdx >= 0) {
-              const eaten = zSt.bag.splice(carIdx, 1)[0];
-              infectionState.npcZombieHunger[zNpc.name] = Math.min(100, curZHunger + (eaten.val || 10));
-            }
-          }
-
-          if (Math.random() > zombieNpcMoveProb) continue;
-          const curZ = ISLAND_ZONES.find(z => z.id === zNpc.zone);
-          if (!curZ || !Array.isArray(curZ.edges) || !curZ.edges.length) continue;
-
-          const openEdges = curZ.edges.filter(eid => !play.banned.includes(eid));
-          if (!openEdges.length) continue;
-
-          const preyZones = openEdges.filter(eid => aliveHumans.some(h => h.zone === eid));
-          const nextZoneId = preyZones.length
-            ? preyZones[Math.floor(Math.random() * preyZones.length)]
-            : openEdges[Math.floor(Math.random() * openEdges.length)];
-
-          if ((infectionState.barricades[nextZoneId] || 0) > 0) {
-            infectionState.barricades[nextZoneId]--;
-            const zName = ISLAND_ZONES.find(z => z.id === nextZoneId)?.name || nextZoneId;
-            const bLeft = infectionState.barricades[nextZoneId];
-            if (nextZoneId === play.me.zone) zSfx.barricadeHit();
-
-            if (bLeft <= 0) {
-              const bMsg = `[바리케이드 파괴] ${zName}의 바리케이드가 부서졌다.`;
-              await appendGameLog(`[${fmtClock()}] ${bMsg}`, true);
-              if (!play.isSolo && play.code) {
-                await sb.from('room_messages').insert([{
-                  room_code: play.code, sender: 'SYS', zone: 'all', msg_type: 'p2p_evt',
-                  content: JSON.stringify({ kind: 'barricade_sync', zoneId: nextZoneId, left: 0, destroyed: true, logMsg: bMsg })
-                }]);
-              }
-            } else {
-              if (!play.isSolo && play.code) {
-                await sb.from('room_messages').insert([{
-                  room_code: play.code, sender: 'SYS', zone: 'all', msg_type: 'p2p_evt',
-                  content: JSON.stringify({ kind: 'barricade_sync', zoneId: nextZoneId, left: bLeft, destroyed: false, logMsg: '' })
-                }]);
-              }
-            }
-            drawIslandMap();
-            refreshGameUI();
-            continue;
-          }
-
-          zNpc.zone = nextZoneId;
-          await sb.from('room_players').update({ zone: nextZoneId }).eq('id', zNpc.id);
-        }
-      }
-    }
-
-    refreshGameUI();
-
-    if (play.me.alive && infectionState.myRole !== 'infected' && !modalState.mode && isNightTimeNow()) {
-      if (alreadyPresentZombies.length > 0) {
-        const hasBarricade = (infectionState.barricades[play.me.zone] || 0) > 0;
+      if (play.host) {
+        const aliveNpcs = play.players.filter(p => p.is_npc && p.alive);
+        const aliveHumans = play.players.filter(p => p.alive && !infectionState.infectedPool.has(p.name));
+        const humanNpcs = aliveNpcs.filter(p => !infectionState.infectedPool.has(p.name));
         const humanPlayerCnt = play.players.filter(p => !p.is_npc && p.alive).length;
         const isMultiMatch = !play.isSolo && humanPlayerCnt >= 2;
-        const ambushProb = isMultiMatch
-          ? (hasBarricade ? 0.05 : 0.14)
-          : (hasBarricade ? 0.12 : 0.30);
+        const dbUpdates = [];
 
-        if (Math.random() < ambushProb) {
-          const attackerZombie = alreadyPresentZombies[Math.floor(Math.random() * alreadyPresentZombies.length)];
-          if (isSleepingNow) {
-            await handleSleepAmbushAgainstMe(attackerZombie.name);
-          } else {
-            await openNpcZombieChaseModal(attackerZombie);
+        // 생존자 NPC 바리케이드 구축
+        const activeBarricadeCount = Object.values(infectionState.barricades).filter(v => v > 0).length;
+        const npcBarricadeProb = play.day >= 2
+          ? (isNightTimeNow() ? 0.135 : 0.085)
+          : (isNightTimeNow() ? 0.09 : 0.05);
+
+        if (humanNpcs.length > 0 && activeBarricadeCount < 6 && Math.random() < npcBarricadeProb) {
+          const builder = humanNpcs[Math.floor(Math.random() * humanNpcs.length)];
+          const bZone = builder.zone;
+          if (bZone && !play.banned.includes(bZone) && (infectionState.barricades[bZone] || 0) === 0) {
+            const dur = builder.club === '요리부' ? 3 : 2;
+            infectionState.barricades[bZone] = dur;
+            const zName = ISLAND_ZONES.find(z => z.id === bZone)?.name || bZone;
+            const buildMsg = `[바리케이드 구축] 누군가 [${zName}] 출입구를 단단히 봉쇄했다.`;
+            if (bZone === play.me.zone) zSfx.barricade();
+            await appendGameLog(`[${fmtClock()}] ${buildMsg}`, true);
+            if (!play.isSolo && play.code) {
+              dbUpdates.push(sb.from('room_messages').insert([{
+                room_code: play.code, sender: 'SYS', zone: 'all', msg_type: 'p2p_evt',
+                content: JSON.stringify({ kind: 'barricade_sync', zoneId: bZone, left: dur, destroyed: false, logMsg: buildMsg })
+              }]));
+            }
+            drawIslandMap();
+          }
+        }
+
+        // 야간 좀비 NPC 이동 및 사냥(직접 물기 추격 판정)
+        if (isNightTimeNow()) {
+          const zombieNpcs = aliveNpcs.filter(p => isActiveZombieNow(p.name) && !isZombieBound(p.name));
+          const zombieNpcMoveProb = isMultiMatch ? 0.14 : 0.32;
+
+          for (const zNpc of zombieNpcs) {
+            const zSt = getNpcState(zNpc.name);
+            const curZHunger = infectionState.npcZombieHunger[zNpc.name] ?? 70;
+            if (zSt && curZHunger <= 55) {
+              const carIdx = zSt.bag.findIndex(i => i.type === 'zombie_carrion' || i.type === 'zombie_pheromone');
+              if (carIdx >= 0) {
+                const eaten = zSt.bag.splice(carIdx, 1)[0];
+                infectionState.npcZombieHunger[zNpc.name] = Math.min(100, curZHunger + (eaten.val || 10));
+              }
+            }
+
+            // [물려야만 감염] 같은 구역에 있더라도 자동으로 감염되지 않고, 좀비가 직접 덮쳐 추격/물기 판정에 성공했을 때만 감염
+            const sameZonePreys = humanNpcs.filter(hNpc => hNpc.alive && hNpc.zone === zNpc.zone && !infectionState.incubating[hNpc.name]);
+            const biteAttemptProb = isMultiMatch ? 0.08 : 0.18;
+            if (sameZonePreys.length > 0 && Math.random() < biteAttemptProb) {
+              const prey = sameZonePreys[Math.floor(Math.random() * sameZonePreys.length)];
+              const preyMeta = NPC_ROSTER.find(n => n.name === prey.name);
+              const preyAgi = preyMeta?.club === '육상부' ? 5 : 3;
+              // 생존자 NPC가 도주에 성공하면 물리지 않고 인접 구역으로 도망침
+              const escapeProb = Math.min(0.65, 0.35 + (preyAgi - 1) * 0.06);
+              if (Math.random() < escapeProb) {
+                const pCurZ = ISLAND_ZONES.find(z => z.id === prey.zone);
+                const pOpenEdges = (pCurZ?.edges || []).filter(eid => !play.banned.includes(eid));
+                if (pOpenEdges.length > 0) {
+                  const escId = pOpenEdges[Math.floor(Math.random() * pOpenEdges.length)];
+                  prey.zone = escId;
+                  prey.hp = Math.max(1, (prey.hp || 15) - 2);
+                  dbUpdates.push(sb.from('room_players').update({ zone: escId, hp: prey.hp }).eq('id', prey.id));
+                }
+              } else {
+                // 추격 차단 실패 → 직접 물림 판정!
+                const hasSpecialWep = preyMeta && ANTI_ZOMBIE_WEAPONS.has(preyMeta.weapon);
+                if (hasSpecialWep && Math.random() < 0.05) {
+                  await killZombiePermanent(zNpc.id, zNpc.name, `${prey.name}의 ${preyMeta.weapon} 저항`);
+                } else {
+                  infectionState.incubating[prey.name] = 4;
+                  infectionState.npcZombieHunger[zNpc.name] = Math.min(100, (infectionState.npcZombieHunger[zNpc.name] ?? 70) + 35);
+                  prey.hp = Math.max(1, (prey.hp || 15) - 4);
+                  dbUpdates.push(sb.from('room_players').update({ hp: prey.hp }).eq('id', prey.id));
+                  if (prey.zone === play.me.zone && play.me.alive) {
+                    const panicLine = INFECTION_NPC_LINES.survivorNightPanic[Math.floor(Math.random() * INFECTION_NPC_LINES.survivorNightPanic.length)];
+                    await pushDialogueToChat(prey.name, panicLine, { zone: prey.zone, broadcast: false });
+                  }
+                }
+              }
+              continue;
+            }
+
+            if (Math.random() > zombieNpcMoveProb) continue;
+            const curZ = ISLAND_ZONES.find(z => z.id === zNpc.zone);
+            if (!curZ || !Array.isArray(curZ.edges) || !curZ.edges.length) continue;
+
+            const openEdges = curZ.edges.filter(eid => !play.banned.includes(eid));
+            if (!openEdges.length) continue;
+
+            const preyZones = openEdges.filter(eid => aliveHumans.some(h => h.zone === eid));
+            const nextZoneId = preyZones.length
+              ? preyZones[Math.floor(Math.random() * preyZones.length)]
+              : openEdges[Math.floor(Math.random() * openEdges.length)];
+
+            if ((infectionState.barricades[nextZoneId] || 0) > 0) {
+              infectionState.barricades[nextZoneId]--;
+              const zName = ISLAND_ZONES.find(z => z.id === nextZoneId)?.name || nextZoneId;
+              const bLeft = infectionState.barricades[nextZoneId];
+              if (nextZoneId === play.me.zone) zSfx.barricadeHit();
+
+              if (bLeft <= 0) {
+                const bMsg = `[바리케이드 파괴] ${zName}의 바리케이드가 부서졌다.`;
+                await appendGameLog(`[${fmtClock()}] ${bMsg}`, true);
+                if (!play.isSolo && play.code) {
+                  dbUpdates.push(sb.from('room_messages').insert([{
+                    room_code: play.code, sender: 'SYS', zone: 'all', msg_type: 'p2p_evt',
+                    content: JSON.stringify({ kind: 'barricade_sync', zoneId: nextZoneId, left: 0, destroyed: true, logMsg: bMsg })
+                  }]));
+                }
+              } else if (!play.isSolo && play.code) {
+                dbUpdates.push(sb.from('room_messages').insert([{
+                  room_code: play.code, sender: 'SYS', zone: 'all', msg_type: 'p2p_evt',
+                  content: JSON.stringify({ kind: 'barricade_sync', zoneId: nextZoneId, left: bLeft, destroyed: false, logMsg: '' })
+                }]));
+              }
+              drawIslandMap();
+              refreshGameUI();
+              continue;
+            }
+
+            zNpc.zone = nextZoneId;
+            dbUpdates.push(sb.from('room_players').update({ zone: nextZoneId }).eq('id', zNpc.id));
+          }
+        }
+
+        if (dbUpdates.length > 0) {
+          await Promise.allSettled(dbUpdates);
+        }
+      }
+
+      refreshGameUI();
+
+      // 유저가 생존자일 때 같은 구역에 각성 좀비가 있어도 자동 감염되지 않고, 확률적으로 '습격 추격전'이 발생해야만 물림 판정
+      if (play.me.alive && infectionState.myRole !== 'infected' && !modalState.mode && isNightTimeNow()) {
+        if (alreadyPresentZombies.length > 0) {
+          const hasBarricade = (infectionState.barricades[play.me.zone] || 0) > 0;
+          const humanPlayerCnt = play.players.filter(p => !p.is_npc && p.alive).length;
+          const isMultiMatch = !play.isSolo && humanPlayerCnt >= 2;
+          const ambushProb = isMultiMatch
+            ? (hasBarricade ? 0.05 : 0.14)
+            : (hasBarricade ? 0.12 : 0.28);
+
+          if (Math.random() < ambushProb) {
+            const attackerZombie = alreadyPresentZombies[Math.floor(Math.random() * alreadyPresentZombies.length)];
+            if (isSleepingNow) {
+              await handleSleepAmbushAgainstMe(attackerZombie.name);
+            } else {
+              await openNpcZombieChaseModal(attackerZombie);
+            }
           }
         }
       }
+    } finally {
+      _ambientLoopBusy = false;
     }
   }, 6000);
 }
 
 // =========================================================================
-// [수면 중 좀비 습격 판정 — 85% 감염 / 불침번 시 도주 가능]
+// [수면 중 좀비 습격 판정 — 85% 물림 감염 / 불침번 시 도주 가능]
 // =========================================================================
 async function handleSleepAmbushAgainstMe(zombieName) {
   const myName = getPickedChar()?.name || '실험체';
@@ -1306,7 +1461,7 @@ async function handleSleepAmbushAgainstMe(zombieName) {
   zSfx.bite();
   if (Math.random() < 0.85) {
     await appendGameLog(`[${fmtClock()}] 【수면 습격】 무방비로 잠든 사이 감염자 [${zombieName}]에게 목덜미를 깊게 물려 바이러스가 즉시 전신에 퍼졌다!`, true);
-    await completeMyInfectionConversion(`수면 중 [${zombieName}]의 기습으로 즉시 감염`);
+    await completeMyInfectionConversion(`수면 중 [${zombieName}]에게 물려 즉시 감염`);
   } else {
     await appendGameLog(`[${fmtClock()}] 【수면 기습】 인기척에 간신히 눈을 떴다! 비틀거리며 도주 경로를 찾는다!`, true);
     const zRow = play.players.find(p => p.name === zombieName && p.alive);
@@ -1316,7 +1471,7 @@ async function handleSleepAmbushAgainstMe(zombieName) {
   }
 }
 
-// 14. 매 시간 경과 처리 (멀티 NPC 감염률 하향 & NPC 특수무기 좀비 사살 확률 대폭 하향)
+// 14. 매 시간 경과 처리 (같은 공간 자동 감염 완전 제거 — 물려야만 감염)
 const _origApplyHourlyConditions = applyHourlyConditions;
 applyHourlyConditions = async function () {
   if (infectionState.active) {
@@ -1447,7 +1602,7 @@ applyHourlyConditions = async function () {
     }
   }
 
-  // ⑤ 내 잠복기 카운트다운
+  // ⑤ 내 잠복기 카운트다운 (직접 물렸을 때만 시작됨)
   if (play.me.alive && infectionState.myRole === 'survivor' && infectionState.myIncubationHours > 0) {
     infectionState.myIncubationHours--;
     play.me.hunger = Math.max(0, play.me.hunger - 3);
@@ -1476,13 +1631,10 @@ applyHourlyConditions = async function () {
     await broadcastMyStateSync();
   }
 
-  // ⑥ 호스트 NPC 관리
+  // ⑥ 호스트 NPC 관리 (같은 구역 자동 감염 제거! 물린 NPC 잠복기만 진행)
   if (play.host) {
     const aliveNpcs = play.players.filter(p => p.is_npc && p.alive);
-    const activeZombies = aliveNpcs.filter(p => isActiveZombieNow(p.name) && !isZombieBound(p.name));
     const humanNpcs = aliveNpcs.filter(p => !infectionState.infectedPool.has(p.name));
-    const humanPlayerCnt = play.players.filter(p => !p.is_npc && p.alive).length;
-    const isMultiMatch = !play.isSolo && humanPlayerCnt >= 2;
 
     for (const hNpc of humanNpcs) {
       if ((hNpc.hp ?? 15) <= 10) {
@@ -1498,8 +1650,9 @@ applyHourlyConditions = async function () {
         }
       }
 
+      // 물려서 잠복기(incubating)에 들어간 NPC만 카운트다운 후 감염
       if ((infectionState.incubating[hNpc.name] || 0) > 0) {
-        if (Math.random() < 0.40) {
+        if (Math.random() < 0.35) {
           delete infectionState.incubating[hNpc.name];
           continue;
         }
@@ -1522,41 +1675,12 @@ applyHourlyConditions = async function () {
       }
     }
 
-    if (isNight) {
-      // 멀티 모드에서는 NPC끼리 과도하게 감염시키지 않도록 확률을 0.16으로 하향 (솔로 0.36)
-      const npcInfectProb = isMultiMatch ? 0.16 : 0.36;
-
-      for (const zNpc of activeZombies) {
-        if (!zNpc.alive) continue;
-        const prey = humanNpcs.find(hNpc => hNpc.alive && hNpc.zone === zNpc.zone && !infectionState.incubating[hNpc.name]);
-        if (prey && Math.random() < npcInfectProb) {
-          // 생존자 NPC가 특수무기(소방도끼/식칼 등)로 좀비를 역관광 처치할 확률 대폭 하향 (0.04)
-          const preyMeta = NPC_ROSTER.find(n => n.name === prey.name);
-          const hasSpecialWep = preyMeta && ANTI_ZOMBIE_WEAPONS.has(preyMeta.weapon);
-          if (hasSpecialWep && Math.random() < 0.04) {
-            await killZombiePermanent(zNpc.id, zNpc.name, `${prey.name}의 ${preyMeta.weapon} 저항`);
-            continue;
-          }
-
-          infectionState.incubating[prey.name] = 3;
-          infectionState.npcZombieHunger[zNpc.name] = Math.min(100, (infectionState.npcZombieHunger[zNpc.name] ?? 70) + 35);
-          prey.hp = Math.max(1, (prey.hp || 15) - 4);
-          await sb.from('room_players').update({ hp: prey.hp }).eq('id', prey.id);
-
-          if (prey.zone === play.me.zone && play.me.alive) {
-            const panicLine = INFECTION_NPC_LINES.survivorNightPanic[Math.floor(Math.random() * INFECTION_NPC_LINES.survivorNightPanic.length)];
-            await pushDialogueToChat(prey.name, panicLine, { zone: prey.zone, broadcast: false });
-          }
-        }
-      }
-    } else {
-      if (humanNpcs.length >= 2 && Math.random() < 0.12) {
-        const talker = humanNpcs[Math.floor(Math.random() * humanNpcs.length)];
-        const sameZoneOther = humanNpcs.find(h => h.id !== talker.id && h.zone === talker.zone);
-        if (sameZoneOther && talker.zone === play.me.zone && play.me.alive) {
-          const line = INFECTION_NPC_LINES.survivorDay[Math.floor(Math.random() * INFECTION_NPC_LINES.survivorDay.length)];
-          await pushDialogueToChat(talker.name, line, { zone: talker.zone, broadcast: false });
-        }
+    if (!isNight && humanNpcs.length >= 2 && Math.random() < 0.12) {
+      const talker = humanNpcs[Math.floor(Math.random() * humanNpcs.length)];
+      const sameZoneOther = humanNpcs.find(h => h.id !== talker.id && h.zone === talker.zone);
+      if (sameZoneOther && talker.zone === play.me.zone && play.me.alive) {
+        const line = INFECTION_NPC_LINES.survivorDay[Math.floor(Math.random() * INFECTION_NPC_LINES.survivorDay.length)];
+        await pushDialogueToChat(talker.name, line, { zone: talker.zone, broadcast: false });
       }
     }
 
@@ -1682,6 +1806,77 @@ async function completeMyInfectionConversion(reason) {
   }, '第 57 回 · 感染者');
 }
 
+// =========================================================================
+// [버그 수정 #7] 낮 시간대 대결(인간 vs 위장 좀비 / DNA 적발 좀비) 패배 시 정체 탄로 및 토벌/도주 처리
+// =========================================================================
+async function resolveDaytimeBattleOutcome(loserName, winnerName, defeatType = 'slain') {
+  if (play.gameMode !== 'infection' || isNightTimeNow()) return false;
+  if (!infectionState.infectedPool.has(loserName)) return false;
+
+  const myName = getPickedChar()?.name;
+  const loserRow = play.players.find(p => p.name === loserName);
+
+  // 낮 시간대 대결에서 패배(HP 0 또는 항복)한 쪽이 잠복해 있던 좀비(보균자)인 경우
+  if (defeatType === 'slain') {
+    // 1) 내가 보균자인데 낮 대결에서 패배한 경우 → 정체가 드러나며 소멸 처리
+    if (loserName === myName && infectionState.myRole === 'infected') {
+      await appendGameLog(`[${fmtClock()}] 【정체 탄로 · 토벌】 낮 시간대 대결에서 패배하여 변이 바이러스 보균자임이 드러난 채 치명상을 입고 소멸했습니다!`, true);
+      await handleMeDead(`${winnerName}과의 주간 대결 패배 (정체 발각 후 토벌)`);
+      return true;
+    }
+
+    // 2) 상대방(NPC 또는 타 유저)이 보균자인데 낮 대결에서 제압(HP 0)한 경우 → 정체 발각 + 영구 토벌 소멸!
+    infectionState.revealedInfected.add(loserName);
+    await appendGameLog(`[${fmtClock()}] 【정체 탄로】 쓰러진 [${loserName}]의 혈관에서 검은 변이 조직이 드러났다! 숨어 있던 감염자였다!`, true);
+
+    if (loserRow) {
+      await killZombiePermanent(loserRow.id, loserName, `${winnerName}의 주간 대결 토벌`);
+    } else {
+      infectionState.deadAsZombie.add(loserName);
+      infectionState.infectedPool.delete(loserName);
+      infectionState.slainZombieCount++;
+    }
+    checkInfectionEndConditions();
+    refreshGameUI();
+    drawIslandMap();
+    return true;
+  }
+
+  return false;
+}
+
+// 기존 일반 전투(mBattleCmd)의 패배/처치 순간을 가로채서 낮 시간대 좀비 정체 탄로·토벌 분기 연결
+if (typeof mBattleCmd === 'function') {
+  const _origMBattleCmd = mBattleCmd;
+  mBattleCmd = async function (cmd) {
+    if (play.gameMode === 'infection' && !isNightTimeNow() && modalState.mode === 'battle') {
+      const targetName = modalState.enemyName;
+      const targetId = modalState.targetId;
+      const myName = getPickedChar()?.name;
+
+      // 낮 대결 중 내가 [포기]를 누른 경우: 내가 보균자라면 정체가 탄로 나며 소멸
+      if (cmd === 'giveup' && infectionState.myRole === 'infected') {
+        closeCenterModal();
+        await resolveDaytimeBattleOutcome(myName, targetName, 'slain');
+        return;
+      }
+
+      // 기존 전투 로직 실행
+      await _origMBattleCmd(cmd);
+
+      // 공격 후 상대방(좀비) HP가 0이 되어 전리품(loot) 모달로 넘어갔거나 쓰러진 경우
+      if (targetName && infectionState.infectedPool.has(targetName) && !infectionState.deadAsZombie.has(targetName)) {
+        const tRow = play.players.find(p => String(p.id) === String(targetId) || p.name === targetName);
+        if ((tRow && (!tRow.alive || (tRow.hp ?? 15) <= 0)) || modalState.enemyHp <= 0) {
+          await resolveDaytimeBattleOutcome(targetName, myName, 'slain');
+        }
+      }
+      return;
+    }
+    await _origMBattleCmd(cmd);
+  };
+}
+
 // 17. 사망 vs 소멸 처리 후킹
 const _origHandleMeDead = handleMeDead;
 handleMeDead = async function (reason) {
@@ -1713,32 +1908,42 @@ handleMeDead = async function (reason) {
   await _origHandleMeDead(reason);
 };
 
-// 18. 좀비 조우 분기 & 감염식 인간 간 교전 억제
+// =========================================================================
+// [버그 수정 #7] 좀비 조우 및 낮/밤 대결 분기 통합
+// - 밤(Night): 좀비 추격/사냥 전용 모달
+// - 낮(Day): 일반 대인 전투(_origStartBattleModal)로 대결 가능!
+//   단, 보균자끼리는 낮에도 본능적으로 아군임을 알기 때문에 서로 공격 불가.
+//   생존자는 의심 가는 대상 또는 DNA 추출 키트로 발각된 [감염체]에게 낮에 싸움을 걸어 토벌 가능!
+// =========================================================================
 const _origStartBattleModal = startBattleModal;
 startBattleModal = async function (targetId, opts = {}) {
   if (play.gameMode === 'infection') {
     if (!play.me.alive || play.finished || isSleepingNow) return;
     const target = play.players.find(p => String(p.id) === String(targetId) && p.alive);
     if (!target) return;
-    const amIZombie = amIActiveZombieNow();
-    const isTargetZombie = isActiveZombieNow(target.name);
+    const amIZombieNow = amIActiveZombieNow();
+    const isTargetZombieNow = isActiveZombieNow(target.name);
+    const amIInfectedTeam = infectionState.myRole === 'infected';
+    const isTargetInfectedTeam = infectionState.infectedPool.has(target.name);
 
-    if (amIZombie && (isTargetZombie || infectionState.infectedPool.has(target.name))) {
-      await appendGameLog(`[${fmtClock()}] 같은 감염자 진영 [${target.name}]에게는 본능이 반응하지 않는다.`, true);
+    // 같은 감염자 진영끼리는 밤낮 불문 공격 불가
+    if (amIInfectedTeam && isTargetInfectedTeam) {
+      await appendGameLog(`[${fmtClock()}] 같은 감염자 진영 [${target.name}]에게는 공격할 수 없습니다.`, true);
       return;
     }
 
-    if (amIZombie && isZombieBound(target.name)) {
+    if (amIZombieNow && isZombieBound(target.name)) {
       await appendGameLog(`[${fmtClock()}] 밧줄에 묶여 꼼짝 못 하는 상태입니다.`, true);
       return;
     }
 
-    if (amIZombie || isTargetZombie) {
+    // [밤 시간대] 각성 좀비 습격/추격 전용 분기
+    if (amIZombieNow || isTargetZombieNow) {
       if (!target.is_npc && !play.isSolo) {
-        await initiatePvpZombieChase(target, amIZombie);
+        await initiatePvpZombieChase(target, amIZombieNow);
         return;
       }
-      if (amIZombie) {
+      if (amIZombieNow) {
         await openZombieHunterVsNpcModal(target);
       } else {
         await openNpcZombieChaseModal(target);
@@ -1746,7 +1951,15 @@ startBattleModal = async function (targetId, opts = {}) {
       return;
     }
 
-    await appendGameLog(`[${fmtClock()}] [${target.name}]과(와) 시선이 마주쳤지만, 지금은 서로를 공격할 때가 아니다.`, true);
+    // [낮 시간대] 정체 의심 또는 DNA 적발 대상과의 주간 대인 전투 진입!
+    if (infectionState.revealedInfected.has(target.name)) {
+      await appendGameLog(`[${fmtClock()}] 【주간 토벌 개시】 정체가 발각된 감염체 [${target.name}]을(를) 제압하기 위해 전투에 돌입했다!`, true);
+    } else if (amIInfectedTeam) {
+      await appendGameLog(`[${fmtClock()}] 【위장 교전】 낮의 인간의 모습으로 [${target.name}]와(과) 교전에 돌입했다. (패배 시 정체가 탄로 납니다)`, true);
+    } else {
+      await appendGameLog(`[${fmtClock()}] 【주간 대결】 [${target.name}]에게 싸움을 걸어 교전에 돌입했다!`, true);
+    }
+    await _origStartBattleModal(targetId, opts);
     return;
   }
   await _origStartBattleModal(targetId, opts);
@@ -2042,7 +2255,6 @@ async function finalizePvpZombieChase(s) {
   } else {
     sfx.flee();
     if (amIZombie) {
-      // 도망친 정확한 구역 이름은 숨기고 추격 대상 등록
       infectionState.chaseTargetName = s.survivorName;
       await appendGameLog(`[${fmtClock()}] [${s.survivorName}]이(가) 어둠 속으로 몸을 날려 일시적으로 거리를 벌렸다! (피 냄새 추격 대상 등록)`, true);
     } else {
@@ -2228,7 +2440,7 @@ async function resolveSurvivorDirectionalFlee(choiceZoneId) {
   }
 }
 
-// 19. 좀비 물림 피격 처리
+// 19. 좀비 물림 피격 처리 (오직 물렸을 때만 잠복기/감염 진입)
 async function applyBiteDamageToMe(attackerName, prefixMsg = '') {
   infectionState.revealedInfected.add(attackerName);
 
@@ -2308,7 +2520,7 @@ async function resolveSurvivorInstantKillItem(mode) {
         content: JSON.stringify({ kind: 'zombie_bound', targetName, hours: 3 })
       }]);
     }
-    await appendGameLog(`[${fmtClock()}] 밧줄을 던져 감염자 [${targetName}]의 사지를 단단히 포박했다. (3시간 동안 이동·습격 불가)`, true);
+    await appendGameLog(`[${fmtClock()}] 밧줄로 감염자 [${targetName}]의 사지를 단단히 포박했다. (3시간 동안 이동·습격 불가)`, true);
   } else if (mode === 'weapon_slay') {
     consumeEquippedWeaponDurability(c);
     const killProb = Math.min(92, 55 + ((c?.str || 1) - 1) * 6 + (c?.club === '검도부' || c?.club === '궁도부' ? 15 : 0));
@@ -2380,7 +2592,6 @@ async function resolveZombieHunterPredict(predictedZoneId) {
       tRow.zone = escObj.id;
       await sb.from('room_players').update({ zone: escObj.id }).eq('id', tRow.id);
     }
-    // 도망친 정확한 구역명을 공개하지 않고 추격 상태로 연결
     infectionState.chaseTargetName = targetName;
     await appendGameLog(`[${fmtClock()}] [${targetName}]이(가) 어둠 속으로 몸을 날려 사냥을 피했습니다! 피 냄새가 추격 대상으로 등록되었습니다.`, true);
   }
@@ -2389,7 +2600,7 @@ async function resolveZombieHunterPredict(predictedZoneId) {
   drawIslandMap();
 }
 
-// 토벌 소멸 로그 중복 방지 (slainLoggedNames 세트 도입)
+// 토벌 소멸 로그 중복 방지 및 참가자 창 즉시 소등 동기화
 async function killZombiePermanent(targetId, targetName, causeLabel) {
   if (infectionState.deadAsZombie.has(targetName)) return;
   infectionState.deadAsZombie.add(targetName);
@@ -2419,6 +2630,7 @@ async function killZombiePermanent(targetId, targetName, causeLabel) {
       content: JSON.stringify({ kind: 'zombie_slain', targetName, causeLabel })
     }]);
   }
+  refreshGameUI();
 }
 
 // 20. 보건부 전용 아이템 [★ DNA 추출 키트]
@@ -2459,7 +2671,7 @@ async function executeDnaKitScan(bagIdx, targetName) {
     infectionState.revealedInfected.add(targetName);
   }
   const verdict = positive
-    ? `【양성 반응】 ${targetName}의 혈액에서 변이 바이러스 항원이 검출되었습니다. (숙주 또는 잠복기 감염자 · 상태창에 [감염체] 기록)`
+    ? `【양성 반응】 ${targetName}의 혈액에서 변이 바이러스 항원이 검출되었습니다. (숙주 또는 잠복기 감염자 · 낮에도 공격으로 제압/토벌 가능)`
     : `【음성 반응】 ${targetName}의 혈액은 정상입니다. (비감염 생존자)`;
 
   await appendGameLog(`[${fmtClock()}] [DNA 추출 키트 검사] ${verdict}`, true);
@@ -2473,14 +2685,16 @@ async function executeDnaKitScan(bagIdx, targetName) {
   refreshGameUI();
 }
 
-// 21. 가방 아이템 사용 후킹 (좀비 항바이러스제 즉시 완치 허용 + 백신 제조 40%)
+// =========================================================================
+// [버그 수정 #6] 가방 아이템 사용 후킹 — 좀비에서 인간 복귀(항바이러스제) 완전 정합화
+// =========================================================================
 const _origUseBagItem = useBagItem;
 useBagItem = async function (idx) {
   if (!play.me.alive || play.finished || isSleepingNow) return;
   const it = play.me.bag[idx];
   if (!it) return;
 
-  // ★ [★ 항바이러스제]는 감염자(완전 변이 좀비) 및 잠복기 보균자 모두 사용 시 즉시 인간 복귀 완치!
+  // [★ 항바이러스제] 사용 시 감염자(완전 변이 좀비) 및 잠복기 보균자 모두 인간으로 완전 복귀
   if (it.type === 'antivirus') {
     const myName = getPickedChar()?.name;
     play.me.bag.splice(idx, 1);
@@ -2490,18 +2704,29 @@ useBagItem = async function (idx) {
     const wasInfected = infectionState.myRole === 'infected';
     if (wasInfected) {
       infectionState.myRole = 'survivor';
+      infectionState.slainHandled = false;
+      infectionState.trapCharges = 0;
+      infectionState.huntProgressCount = 0;
       if (myName) {
         infectionState.infectedPool.delete(myName);
         infectionState.revealedInfected.delete(myName);
+        infectionState.deadAsZombie.delete(myName);
       }
       play.me.hunger = 80;
+      play.nightSleepMinutes = 180; // 복귀 직후 아침 피로 페널티 방지
+
+      // 가방에 남아 있던 좀비 전용 쓰레기 아이템(사체/점액/파동감지기) 자동 정리
+      const zombieTrashTypes = new Set(['survivor_radar', 'zombie_pheromone', 'zombie_acid', 'zombie_carrion']);
+      play.me.bag = play.me.bag.filter(b => b && !zombieTrashTypes.has(b.type));
     }
 
     removeMyCondition('잠복기');
     removeMyCondition('감염');
     removeMyCondition('보균자');
     removeMyCondition('중독');
-    if (play.pid) await sb.from('room_players').update({ hp: play.me.hp }).eq('id', play.pid);
+    removeMyCondition('피로');
+    removeMyCondition('굶주림');
+    if (play.pid) await sb.from('room_players').update({ hp: play.me.hp, alive: true }).eq('id', play.pid);
 
     if (wasInfected && !play.isSolo && play.code && myName) {
       await sb.from('room_messages').insert([{
@@ -2512,7 +2737,7 @@ useBagItem = async function (idx) {
 
     zSfx.cure();
     await appendGameLog(
-      `[${fmtClock()}] '${it.name}'을(를) 투여해 변이 바이러스를 완전히 해독하고 인간으로 돌아왔습니다! (HP ${play.me.hp}/${play.me.maxHp})`,
+      `[${fmtClock()}] '${it.name}'을(를) 투여해 변이 바이러스를 완전히 해독하고 인간으로 돌아왔습니다! (HP ${play.me.hp}/${play.me.maxHp} · 허기 ${play.me.hunger}/100)`,
       true
     );
     await broadcastMyStateSync();
@@ -2549,7 +2774,6 @@ useBagItem = async function (idx) {
     }
     if (it.type === 'survivor_radar') {
       it.uses = (it.uses ?? 3) - 1;
-      // 폐쇄된 구역이나 사망한 NPC는 제외하고 실제 생존자만 정확히 집계
       const aliveZones = ISLAND_ZONES.filter(z => !play.banned.includes(z.id)).map(z => {
         const sCnt = play.players.filter(p =>
           p.alive && (p.hp ?? 15) > 0 && p.zone === z.id && !infectionState.infectedPool.has(p.name)
@@ -2750,7 +2974,9 @@ useBagItem = async function (idx) {
   await _origUseBagItem(idx);
 };
 
-// 22. 상태 동기화 은폐 & [참가자 · 동료] 상태창 제어 후킹 (감염체 실시간 행동 상태 병기 + 허기 표시)
+// =========================================================================
+// [버그 수정 #4] 좀비가 죽으면 참가자 창에 불이 확실히 꺼지도록 강제 동기화
+// =========================================================================
 if (typeof broadcastMyStateSync === 'function') {
   const _origBroadcastMyStateSync = broadcastMyStateSync;
   broadcastMyStateSync = async function () {
@@ -2763,6 +2989,7 @@ if (typeof broadcastMyStateSync === 'function') {
       );
       const isFleeing = infectionState.fleeingUsers.has(c.name);
       const dispCond = isFleeing ? '도주중' : (safeConditions.length ? safeConditions.join(' · ') : '양호');
+      const isDeadAsZ = infectionState.deadAsZombie.has(c.name) || (!play.me.alive && infectionState.myRole === 'infected');
 
       await sb.from('room_messages').insert([{
         room_code: play.code,
@@ -2770,8 +2997,8 @@ if (typeof broadcastMyStateSync === 'function') {
         zone: play.me.zone,
         msg_type: 'state_sync',
         content: JSON.stringify({
-          hp: play.me.hp,
-          alive: play.me.alive,
+          hp: play.me.alive ? play.me.hp : 0,
+          alive: Boolean(play.me.alive),
           zone: play.me.zone,
           hunger: infectionState.myRole === 'infected' ? Math.round(infectionState.zombieHunger) : play.me.hunger,
           sleepMinutes: play.nightSleepMinutes || 0,
@@ -2783,7 +3010,7 @@ if (typeof broadcastMyStateSync === 'function') {
           actionKind: play.actionKind || null,
           isFleeing,
           isVirusPositive: infectionState.myRole === 'infected' || infectionState.myIncubationHours > 0,
-          deadAsZombie: infectionState.deadAsZombie.has(c.name),
+          deadAsZombie: isDeadAsZ,
           bag: play.me.bag,
           allies: play.me.allies || [],
           avatar: play.me.avatar || null
@@ -2804,11 +3031,10 @@ if (typeof getParticipantState === 'function') {
     const myName = getPickedChar()?.name;
     const isInfectedTeamViewer = infectionState.myRole === 'infected' || (myName && infectionState.infectedPool.has(myName));
 
-    // 감염체로 발각되었거나 같은 감염 진영인 경우, 실시간 행동 상태(이동중/교전중/탐색중/도주중)도 함께 병기
     if ((isInfectedTeamViewer && infectionState.infectedPool.has(name)) || infectionState.revealedInfected.has(name)) {
       const h = humanStateMap[name] || {};
       let actDetail = '';
-      if (base.inBattle || h.inBattle || modalState.mode === 'pvp_zchase' && modalState.enemyName === name) {
+      if (base.inBattle || h.inBattle || (modalState.mode === 'pvp_zchase' && modalState.enemyName === name)) {
         actDetail = ' · 교전중';
       } else if (infectionState.fleeingUsers.has(name) || h.isFleeing) {
         actDetail = ' · 도주중';
@@ -2867,8 +3093,10 @@ if (typeof renderTopUserStatusStrip === 'function') {
 
     strip.innerHTML = otherHumans.map(p => {
       const st = getParticipantState(p.name);
-      const hp = typeof p.hp === 'number' ? p.hp : st.hp;
-      const alive = p.alive !== false && hp > 0;
+      const hSync = humanStateMap[p.name] || {};
+      const isExtinct = infectionState.deadAsZombie.has(p.name) || Boolean(hSync.deadAsZombie);
+      const hp = typeof p.hp === 'number' ? p.hp : (typeof hSync.hp === 'number' ? hSync.hp : st.hp);
+      const alive = !isExtinct && p.alive !== false && hSync.alive !== false && hp > 0;
       const avUrl = getParticipantAvatar(p.name);
       const avHtml = avUrl ? `<img src="${avUrl}" alt="">` : esc(p.name.slice(0, 1));
       const deadCls = alive ? '' : ' dead';
@@ -2878,10 +3106,10 @@ if (typeof renderTopUserStatusStrip === 'function') {
       let stateLabel = '';
 
       if (!alive) {
-        const isExtinct = infectionState.deadAsZombie.has(p.name) || Boolean(humanStateMap[p.name]?.deadAsZombie);
+        pct = 0;
+        barStyle = 'width:0%;';
         stateLabel = isExtinct ? '소멸 (탈락)' : '사망 (탈락)';
       } else if (st.isRevealedInfected) {
-        // 감염체로 판별된 유저는 동료/참가자 칸에서 체력 대신 허기를 표시
         const hungerVal = Math.max(0, Math.min(100, Number(st.hunger ?? 100)));
         pct = hungerVal;
         barStyle = `width:${pct}%;background:#8b1a1a;`;
@@ -2909,7 +3137,7 @@ if (typeof renderTopUserStatusStrip === 'function') {
 // 23. 감염식 전용 승리 판정 및 장문 엔딩 컷신
 function checkInfectionEndConditions() {
   if (!infectionState.active || endgameTriggered || play.finished) return;
-  const aliveList = play.players.filter(p => p.alive);
+  const aliveList = play.players.filter(p => p.alive && !infectionState.deadAsZombie.has(p.name));
   if (!aliveList.length) return;
 
   const aliveSurvivors = aliveList.filter(p => !infectionState.infectedPool.has(p.name));
@@ -2996,7 +3224,7 @@ async function triggerInfectionSurvivorEscapeWin() {
   }, '第 57 回 · 脫出 終幕');
 }
 
-// 24. 실험 결과 보고서 + 다운로드 HTML 보고서 안에 [최종 승리 진영 / 전체 참가자 진영 명단 / 생존자 최종 위치] 추가
+// 24. 실험 결과 보고서 + 다운로드 HTML 보고서
 const _origOpenResultReport = openResultReport;
 openResultReport = function (cause, rankNum) {
   _origOpenResultReport(cause, rankNum);
@@ -3015,7 +3243,7 @@ openResultReport = function (cause, rankNum) {
     if (finalCause.includes('기아') || finalCause.includes('붕괴')) {
       zComment = `변이 바이러스의 숙주로서 어둠 속에서 사냥을 이어갔으나, 끝내 굶주림을 채우지 못하고 육체가 붕괴하며 소멸했다. (감염시킨 생존자 ${kills}명)`;
     } else if (finalCause.includes('소각') || finalCause.includes('토벌')) {
-      zComment = `인간의 위장을 벗고 밤의 포식자로 군림하려 했으나, 생존자들의 화염·무기 반격에 가로막혀 완전히 토벌당했다. (감염시킨 생존자 ${kills}명)`;
+      zComment = `인간의 위장을 벗고 밤의 포식자로 군림하려 했으나, 생존자들의 반격에 정체가 탄로 나며 완전히 토벌당했다. (감염시킨 생존자 ${kills}명)`;
     } else if (finalCause.includes('장악 승리')) {
       zComment = `낮에는 완벽한 연기와 비밀 공작으로 의심을 피하고, 밤마다 어둠을 틈타 총 ${kills}명의 생존자를 감염시키며 섬 전체를 변이체의 낙원으로 탈바꿈시켰다.`;
     } else {
@@ -3248,7 +3476,7 @@ if (typeof exportTistoryHtmlLog === 'function') {
   };
 }
 
-// 25. 실시간 메시지 수신 확장 (단서폐기 동기화, 항바이러스제 인간 복귀 동기화, 소멸 로그 중복 차단)
+// 25. 실시간 메시지 수신 확장 (좀비 사망 즉시 소등 처리 포함)
 const _origBindGameRealtime = bindGameRealtime;
 bindGameRealtime = function () {
   _origBindGameRealtime();
@@ -3274,8 +3502,7 @@ bindGameRealtime = function () {
 
         if (ev.kind === 'infection_init' && Array.isArray(ev.hosts)) {
           if (infectionState.infectedPool.size === 0) {
-            applyHostAssignments(ev.hosts);
-            refreshGameUI();
+            applyHostAssignments(ev.hosts, false);
           }
         } else if (ev.kind === 'infected_pool_add' && ev.name) {
           infectionState.infectedPool.add(ev.name);
@@ -3285,6 +3512,7 @@ bindGameRealtime = function () {
         } else if (ev.kind === 'infected_cured' && ev.name) {
           infectionState.infectedPool.delete(ev.name);
           infectionState.revealedInfected.delete(ev.name);
+          infectionState.deadAsZombie.delete(ev.name);
           refreshGameUI();
           drawIslandMap();
         } else if (ev.kind === 'cure_clue_destroyed' && typeof ev.count === 'number') {
@@ -3296,7 +3524,7 @@ bindGameRealtime = function () {
         } else if (ev.kind === 'zombie_sleep_infect' && ev.to === myName && infectionState.myRole === 'survivor') {
           isSleepingNow = false;
           await appendGameLog(`[${fmtClock()}] 【수면 습격】 불침번 없이 잠든 사이 감염자 [${ev.by}]에게 물려 즉시 감염되었습니다!`, true);
-          await completeMyInfectionConversion(`수면 중 [${ev.by}]의 기습으로 즉시 감염`);
+          await completeMyInfectionConversion(`수면 중 [${ev.by}]에게 물려 즉시 감염`);
         } else if (ev.kind === 'pvp_zchase_start' && ev.chaseId) {
           if ((ev.zombieName === myName || ev.survivorName === myName) && !infectionState.activePvpChase) {
             isSleepingNow = false;
@@ -3348,8 +3576,16 @@ bindGameRealtime = function () {
           }
           delete infectionState.boundZombies[ev.targetName];
           delete infectionState.npcZombieHunger[ev.targetName];
+
+          // 참가자 목록(play.players) 및 실시간 상태 맵(humanStateMap) 모두 즉시 사망 처리하여 불 꺼짐 보장
           const deadZ = play.players.find(pl => pl.name === ev.targetName);
           if (deadZ) { deadZ.alive = false; deadZ.hp = 0; }
+          if (humanStateMap[ev.targetName]) {
+            humanStateMap[ev.targetName].alive = false;
+            humanStateMap[ev.targetName].hp = 0;
+            humanStateMap[ev.targetName].deadAsZombie = true;
+          }
+
           if (ev.targetName === myName && infectionState.myRole === 'infected' && !infectionState.slainHandled) {
             await handleMeDead(`${msg.sender}의 ${ev.causeLabel || '대좀비 토벌'}`);
             return;
@@ -3450,7 +3686,9 @@ drawIslandMap = function () {
   cx.restore();
 };
 
-// 27. UI 갱신 후킹
+// =========================================================================
+// [버그 수정 #1 & #7] UI 갱신 후킹 — 진영 표시 100% 보장 & 낮 시간대 공격/토벌 버튼 표시
+// =========================================================================
 const _origRefreshGameUI = refreshGameUI;
 refreshGameUI = function () {
   _origRefreshGameUI();
@@ -3467,8 +3705,8 @@ refreshGameUI = function () {
     }
   });
 
-  const humanAliveCnt = Math.max(0, play.players.filter(p => p.alive && (p.hp ?? 15) > 0 && !infectionState.infectedPool.has(p.name)).length);
-  const aliveZombieCnt = Math.max(0, play.players.filter(p => p.alive && (p.hp ?? 15) > 0 && infectionState.infectedPool.has(p.name)).length);
+  const humanAliveCnt = Math.max(0, play.players.filter(p => p.alive && !infectionState.deadAsZombie.has(p.name) && (p.hp ?? 15) > 0 && !infectionState.infectedPool.has(p.name)).length);
+  const aliveZombieCnt = Math.max(0, play.players.filter(p => p.alive && !infectionState.deadAsZombie.has(p.name) && (p.hp ?? 15) > 0 && infectionState.infectedPool.has(p.name)).length);
   const deadZombieCnt = infectionState.slainZombieCount || 0;
 
   const aliveBanner = document.getElementById('refAliveBanner');
@@ -3510,13 +3748,18 @@ refreshGameUI = function () {
     if (hgBarEl) hgBarEl.style.background = '';
   }
 
+  // 진영 배지를 실험체 정보 카드 최상단과 상태 줄에 모두 명시하여 누락 원천 차단
   const gearEl = document.getElementById('refMyGearState');
   if (gearEl) {
-    const roleTag = infectionState.myRole === 'infected'
+    const isInfectedMe = infectionState.myRole === 'infected' || (myName && infectionState.infectedPool.has(myName));
+    if (isInfectedMe && infectionState.myRole !== 'infected') {
+      infectionState.myRole = 'infected';
+    }
+    const roleTag = isInfectedMe
       ? (isNight
         ? '<span style="color:#d93838;font-weight:bold;">[감염자 · 야간 각성중]</span>'
         : '<span style="color:#a82424;font-weight:bold;">[보균자 · 주간 위장중]</span>')
-      : '<span style="color:#2b579a;font-weight:bold;">[생존자]</span>';
+      : '<span style="color:#2b579a;font-weight:bold;">[생존자 · 인간]</span>';
     const incTxt = infectionState.myIncubationHours > 0 ? ` · 감염 정착까지 ${infectionState.myIncubationHours}h` : '';
     const barDur = infectionState.barricades[play.me.zone] || 0;
     const barTxt = barDur > 0 ? ` · 구역 봉쇄(${barDur})` : '';
@@ -3529,7 +3772,8 @@ refreshGameUI = function () {
         <div>본능: 야간 변이체</div>
         <div>진영: ${roleTag}${boundTxt}</div>`;
     } else {
-      gearEl.innerHTML += `<div style="margin-top:2px;">진영: ${roleTag}${incTxt}${barTxt}${guardTxt}</div>`;
+      const baseHtml = gearEl.innerHTML.replace(/<div[^>]*>진영:[\s\S]*?<\/div>/g, '');
+      gearEl.innerHTML = `<div style="margin-bottom:2px;">진영: ${roleTag}${incTxt}${barTxt}${guardTxt}</div>` + baseHtml;
     }
   }
 
@@ -3595,7 +3839,7 @@ refreshGameUI = function () {
     const nameDiv = entry.querySelector('.ref-near-name');
     if (!nameDiv) return;
     const rawText = nameDiv.textContent || '';
-    const matchedPlayer = play.players.find(p => p.alive && p.zone === play.me.zone && rawText.includes(p.name));
+    const matchedPlayer = play.players.find(p => p.alive && !infectionState.deadAsZombie.has(p.name) && p.zone === play.me.zone && rawText.includes(p.name));
     if (!matchedPlayer) return;
 
     const btns = entry.querySelector('.ref-near-btns');
@@ -3613,17 +3857,21 @@ refreshGameUI = function () {
       if (btns) {
         btns.innerHTML = `<span style="font-size:10px;color:#ff9e9e;">같은 감염자 진영</span>`;
       }
-    } else if (targetIsActiveZ && isRevealedZ) {
+    } else if (isRevealedZ) {
+      // DNA 추출 키트나 이전 교전으로 정체가 발각된 감염자는 밤낮 구분 없이 [감염자] 표시 및 토벌 공격 가능
       const boundHrs = infectionState.boundZombies[matchedPlayer.name] || 0;
       const boundBadge = boundHrs > 0 ? ` <span style="background:#5c1919;color:#eae2ce;padding:0 3px;font-size:9px;">포박(${boundHrs}h)</span>` : '';
       nameDiv.innerHTML = `<span style="color:#ff7b7b;font-weight:bold;">${esc(matchedPlayer.name)} [감염자]</span>${boundBadge}`;
 
       if (btns) {
-        if (boundHrs > 0 && (canKillZombieWithEquippedWeapon() || getZombieSlayItemInBag())) {
+        if (!isNight) {
+          // 낮 시간대에는 정체 발각 대상에게 즉시 주간 토벌(일반 대결) 버튼 제공
+          btns.innerHTML = `<button type="button" class="ref-mini-btn" style="background:#7a1c1c;color:#fff;font-weight:bold;" onclick="startBattleModal('${esc(matchedPlayer.id)}')">정체 발각 토벌 (공격)</button>`;
+        } else if (boundHrs > 0 && (canKillZombieWithEquippedWeapon() || getZombieSlayItemInBag())) {
           btns.innerHTML = `<button type="button" class="ref-mini-btn" style="background:#5c1919;color:#fff;" onclick="startBattleModal('${esc(matchedPlayer.id)}')">포박된 좀비 처치</button>`;
         } else if (boundHrs > 0) {
           btns.innerHTML = `<span style="font-size:10px;color:#c7d6f5;">밧줄에 묶여 움직이지 못한다</span>`;
-        } else {
+        } else if (targetIsActiveZ) {
           const slayInfo = getZombieSlayItemInBag();
           const quickSlayBtn = slayInfo
             ? `<button type="button" class="ref-mini-btn" style="background:#7a1c1c;color:#fff;" onclick="useBagItem(${slayInfo.idx})">${esc(slayInfo.item.name)} 즉사</button>`
