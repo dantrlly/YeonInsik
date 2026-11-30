@@ -1114,6 +1114,69 @@ body.theme-mono .wait-opts-compact {
 border-color: #2D2D2D !important;
 background: #EBEBE9 !important;
 }
+/* 모노 테마 잔여 하늘색/파란색 텍스트·테두리 전면 통일 */
+body.theme-mono .sq-pip {
+  border-color: #2D2D2D !important;
+}
+body.theme-mono #clogClubPerk,
+body.theme-mono .blue-msg,
+body.theme-mono .detail-sub,
+body.theme-mono .link-txt,
+body.theme-mono .ref-chat-meta,
+body.theme-mono .ref-chat-row.player-row .ref-chat-meta,
+body.theme-mono .ref-chat-sys,
+body.theme-mono .ref-near-name,
+body.theme-mono .ref-near-sub,
+body.theme-mono .ref-hearts-dark,
+body.theme-mono .ref-ally-empty,
+body.theme-mono .wait-status-sub,
+body.theme-mono [style*="color:#c8dafc"],
+body.theme-mono [style*="color: #c8dafc"],
+body.theme-mono [style*="color:#7d95c7"],
+body.theme-mono [style*="color: #7d95c7"],
+body.theme-mono [style*="color:#9ec2ff"],
+body.theme-mono [style*="color: #9ec2ff"],
+body.theme-mono [style*="color:#b8cae8"],
+body.theme-mono [style*="color: #b8cae8"],
+body.theme-mono [style*="color:#cfe0ff"],
+body.theme-mono [style*="color: #cfe0ff"],
+body.theme-mono [style*="color:#c4d6f7"],
+body.theme-mono [style*="color: #c4d6f7"],
+body.theme-mono [style*="color:#b7ccf2"],
+body.theme-mono [style*="color: #b7ccf2"],
+body.theme-mono [style*="color:#b5c5e6"],
+body.theme-mono [style*="color: #b5c5e6"],
+body.theme-mono [style*="color:#9bb6eb"],
+body.theme-mono [style*="color: #9bb6eb"],
+body.theme-mono [style*="color:#dce7fc"],
+body.theme-mono [style*="color: #dce7fc"],
+body.theme-mono [style*="color:#6ca0ff"],
+body.theme-mono [style*="color: #6ca0ff"] {
+  color: #2D2D2D !important;
+}
+body.theme-mono .ref-near-entry,
+body.theme-mono .detail-rule,
+body.theme-mono [style*="border-color:#526a9c"],
+body.theme-mono [style*="border:1px solid #526a9c"],
+body.theme-mono [style*="border: 1px solid #526a9c"],
+body.theme-mono [style*="border-top:1px solid #6f89bd"],
+body.theme-mono [style*="border-top:1px solid #2b3c63"] {
+  border-color: #2D2D2D !important;
+}
+body.theme-mono [style*="background:#1b2642"],
+body.theme-mono [style*="background: #1b2642"],
+body.theme-mono [style*="background:#526a9c"],
+body.theme-mono [style*="background: #526a9c"],
+body.theme-mono #refMoveReqBanner,
+body.theme-mono #refChatNewBtn {
+  background: #D6D6D3 !important;
+  color: #2D2D2D !important;
+  border-color: #2D2D2D !important;
+}
+body.theme-mono #refMoveReqBanner *,
+body.theme-mono #refChatNewBtn * {
+  color: #2D2D2D !important;
+}
 /* 투명 아바타 업로드 시 UI 원래 배경색이 자연스럽게 비치도록 처리 */
 .plus-avatar:has(img),
 .mini-portrait:has(img),
