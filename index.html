@@ -137,7 +137,7 @@
     <div class="char-card-list" id="pickerCardList"></div>
     <div class="blue-msg" id="pickerMsg"></div>
     <div style="display:flex; justify-content:space-between; margin-top:14px;">
-      <button class="btn-navy" onclick="showView('viewTitle')">로그아웃</button>
+      <button class="btn-navy" onclick="logoutToTitle()">로그아웃</button>
       <span style="font-size:12px; color:#9ab4e6;" id="pickerAcctInfo"></span>
     </div>
   </div>
@@ -157,6 +157,11 @@
       </div>
     </div>
     <div class="detail-meta-row" style="flex-direction:column; align-items:stretch; gap:6px; background:#101729; border:1px solid #526a9c; padding:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <span style="color:#8eb8ff; font-size:12px;">대표 칭호 : <strong id="detailEquippedTitle" style="color:#eae2ce;">미장착</strong></span>
+        <button type="button" class="btn-navy" id="detailTitleCatalogBtn" style="padding:3px 9px; font-size:11px;" onclick="openTitleCatalogModal('all')">칭호 선택 / 도감 (0/37)</button>
+      </div>
+      <div style="border-top:1px solid #2b3c63; margin:2px 0;"></div>
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <span style="color:#8eb8ff; font-size:12px;">순위 기록 (최근 15회)</span>
         <span style="color:#96add9; font-size:11px;" id="detailAcctLine">계정</span>
@@ -172,7 +177,7 @@
     <div class="detail-links">
       <button class="link-txt" onclick="openPickerView()">← 슬롯 선택</button>
       <button class="link-txt" onclick="changePasswordPrompt()">비밀번호 바꾸기</button>
-      <button class="link-txt" onclick="showView('viewTitle')">로그아웃</button>
+      <button class="link-txt" onclick="logoutToTitle()">로그아웃</button>
     </div>
   </div>
 </div>
@@ -233,10 +238,9 @@
         </div>
 
         <div style="display:flex; gap:6px; margin-top:10px; align-items:center;">
-          <select id="soloGameModeIn" class="txt-input" style="width:165px; padding:8px; font-size:12px;">
+          <select id="soloGameModeIn" class="txt-input" style="width:150px; padding:8px; font-size:12px;">
             <option value="adult">성인식 (최후의 1인)</option>
             <option value="lover">연인식 (최후의 한 쌍)</option>
-            <option value="infection">감염식 (좀비 생존)</option>
           </select>
           <button class="btn-ivory" style="flex:1;" onclick="startSoloMatch()">혼자 시작 (32인 즉시 시뮬레이션)</button>
         </div>
@@ -269,7 +273,6 @@
         <strong style="opacity:0.8;">모드</strong>
         <button type="button" class="ref-mini-btn on" id="optModeAdult" onclick="setWaitOption('gameMode', 'adult')">성인식</button>
         <button type="button" class="ref-mini-btn" id="optModeLover" onclick="setWaitOption('gameMode', 'lover')">연인식</button>
-        <button type="button" class="ref-mini-btn" id="optModeInfection" onclick="setWaitOption('gameMode', 'infection')">감염식</button>
       </span>
       <span style="display:inline-flex; align-items:center; gap:3px;">
         <strong style="opacity:0.8;">유령</strong>
@@ -323,7 +326,7 @@
             <div style="font-size:13px; font-weight:bold; margin-bottom:2px;" id="refMyName">실험체</div>
             <div style="font-size:11px; margin-bottom:2px;" id="refMyClub">천문부</div>
             <div class="ref-gauge-wrap">
-              <div class="ref-gauge-label"><span>HP</span><span id="refHpTxt">15 / 15</span></div>
+              <div class="ref-gauge-label"><span>HP</span><span id="refHpTxt">20 / 20</span></div>
               <div class="ref-gauge-track"><div class="ref-gauge-fill-hp" id="refHpBar" style="width:100%;"></div></div>
             </div>
             <div class="ref-gauge-wrap">
@@ -345,6 +348,7 @@
 
     <div class="ref-right">
       <div class="ref-marquee" id="refMarqueeBox"><span class="ref-marquee-track" id="refMarqueeTrack">■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式</span></div>
+      <div id="refMoveReqBanner" style="display:none; background:#141c30; border:2px solid #eae2ce; color:#eae2ce; padding:5px 10px; font-size:12px; align-items:center; justify-content:space-between; gap:8px;"></div>
 
       <div class="ref-top-grid">
         <div class="ref-panel">
@@ -362,7 +366,8 @@
               <button type="button" class="ref-tab-btn on" id="btnNpcLineToggle" onclick="toggleNpcChatVisibility()">NPC 대사: ON</button>
             </span>
           </div>
-          <div class="ref-chat-body" id="refChatLog"></div>
+          <div class="ref-chat-body" id="refChatLog" onscroll="onRefChatScroll()"></div>
+          <button type="button" id="refChatNewBtn" onclick="scrollRefChatToBottom()" style="display:none; width:100%; padding:3px 6px; font-size:11px; background:#1b2642; color:#eae2ce; border:none; border-top:1px solid #6f89bd; cursor:pointer;">↓ 새 메시지 보기</button>
           <div class="ref-chat-foot">
             <input type="text" id="refChatInput" placeholder="같은 구역 채팅 입력" onkeydown="if(event.key==='Enter') postRefChat()">
             <button type="button" class="ref-send-btn" onclick="postRefChat()">전송</button>
@@ -432,6 +437,5 @@
   <div class="report-card" id="reportCard"></div>
 </div>
 <script src="game.js"></script>
-<script src="zombie.js"></script>
 </body>
 </html>
