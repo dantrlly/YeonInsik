@@ -187,11 +187,16 @@
   <div class="frame-box lobby-wrap">
     <div class="bar-head">
       <strong id="lobbyCharBanner">실험체</strong>
-      <div style="display:flex; gap:6px;">
+      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
         <span class="bgm-vol-wrap">
           <button class="btn-navy" id="btnBgmToggle" onclick="toggleBgm()">BGM: ON</button>
-          <input type="range" class="bgm-vol-slider" id="lobbyBgmVol" min="0" max="100" value="75" title="BGM 볼륨" oninput="setBgmVolume(this.value)">
+          <input type="range" class="bgm-vol-slider" id="lobbyBgmVol" min="0" max="150" value="75" title="BGM 볼륨" oninput="setBgmVolume(this.value)">
           <span id="lobbyBgmVolTxt">75%</span>
+        </span>
+        <span class="bgm-vol-wrap">
+          <button class="btn-navy" id="btnSfxToggle" onclick="toggleSfx()">효과음: ON</button>
+          <input type="range" class="bgm-vol-slider" id="lobbySfxVol" min="0" max="150" value="100" title="효과음 볼륨" oninput="setSfxVolume(this.value)">
+          <span id="lobbySfxVolTxt">100%</span>
         </span>
         <button class="btn-navy" onclick="openPickerView()">캐릭터 선택</button>
         <button class="btn-navy" onclick="refreshRooms()">새로고침</button>
@@ -313,7 +318,10 @@
 
       <div class="ref-clock-box">
         <span id="refClockText" style="white-space:nowrap;">1일차 08:00 (낮)</span>
-        <button type="button" class="ref-mini-btn" id="refBgmBtn" onclick="toggleBgm()">BGM</button>
+        <span style="display:flex; gap:3px;">
+          <button type="button" class="ref-mini-btn" id="refBgmBtn" onclick="toggleBgm()">BGM</button>
+          <button type="button" class="ref-mini-btn" onclick="openAudioSettingsModal()">음량</button>
+        </span>
       </div>
 
       <div class="ref-close-banner" id="refCloseBanner">다음 폐쇄 03분 30초 (남은 구역 22)</div>

@@ -21,15 +21,32 @@ function ensureItemUid(it) {
   return it;
 }
 
+const _savedBgmVol = Math.max(0, Math.min(150, Number(localStorage.getItem('yeoninsiki_bgm_vol') ?? 75)));
+const _savedSfxVol = Math.max(0, Math.min(150, Number(localStorage.getItem('yeoninsiki_sfx_vol') ?? 100)));
+
 const sfx = {
   ctx: null,
+  masterGain: null,
+  enabled: true,
+  volumeScale: _savedSfxVol / 100,
+  getOut() {
+    if (!this.enabled || this.volumeScale <= 0) return null;
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AC();
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (!this.masterGain) {
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.connect(this.ctx.destination);
+    }
+    this.masterGain.gain.setValueAtTime(Math.max(0, Math.min(1.5, this.volumeScale)), this.ctx.currentTime);
+    return this.masterGain;
+  },
   click() {
     try {
-      if (!this.ctx) {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        this.ctx = new AC();
-      }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const out = this.getOut();
+      if (!out) return;
       const now = this.ctx.currentTime;
       [0, 0.036].forEach((offset, idx) => {
         const osc = this.ctx.createOscillator();
@@ -42,7 +59,7 @@ const sfx = {
         gain.gain.linearRampToValueAtTime(0.14, now + offset + 0.004);
         gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.036);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(out);
         osc.start(now + offset);
         osc.stop(now + offset + 0.04);
       });
@@ -50,11 +67,8 @@ const sfx = {
   },
   loot() {
     try {
-      if (!this.ctx) {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        this.ctx = new AC();
-      }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const out = this.getOut();
+      if (!out) return;
       const now = this.ctx.currentTime;
       [660, 880, 1174.66].forEach((freq, idx) => {
         const t = now + idx * 0.055;
@@ -66,7 +80,7 @@ const sfx = {
         gain.gain.linearRampToValueAtTime(0.16, t + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(out);
         osc.start(t);
         osc.stop(t + 0.15);
       });
@@ -74,11 +88,8 @@ const sfx = {
   },
   attack() {
     try {
-      if (!this.ctx) {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        this.ctx = new AC();
-      }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const out = this.getOut();
+      if (!out) return;
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -89,18 +100,15 @@ const sfx = {
       gain.gain.linearRampToValueAtTime(0.15, now + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(out);
       osc.start(now);
       osc.stop(now + 0.11);
     } catch (e) {}
   },
   hurt() {
     try {
-      if (!this.ctx) {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        this.ctx = new AC();
-      }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const out = this.getOut();
+      if (!out) return;
       const now = this.ctx.currentTime;
       [0, 0.05].forEach((off, i) => {
         const osc = this.ctx.createOscillator();
@@ -112,7 +120,7 @@ const sfx = {
         gain.gain.linearRampToValueAtTime(0.16, now + off + 0.008);
         gain.gain.exponentialRampToValueAtTime(0.001, now + off + 0.09);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(out);
         osc.start(now + off);
         osc.stop(now + off + 0.1);
       });
@@ -120,11 +128,8 @@ const sfx = {
   },
   flee() {
     try {
-      if (!this.ctx) {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        this.ctx = new AC();
-      }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const out = this.getOut();
+      if (!out) return;
       const now = this.ctx.currentTime;
       [300, 420, 580].forEach((freq, i) => {
         const t = now + i * 0.045;
@@ -137,7 +142,7 @@ const sfx = {
         gain.gain.linearRampToValueAtTime(0.13, t + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(out);
         osc.start(t);
         osc.stop(t + 0.08);
       });
@@ -145,11 +150,8 @@ const sfx = {
   },
   battleStart() {
     try {
-      if (!this.ctx) {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        this.ctx = new AC();
-      }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const out = this.getOut();
+      if (!out) return;
       const now = this.ctx.currentTime;
       [220, 330, 440, 587.33].forEach((freq, idx) => {
         const t = now + idx * 0.055;
@@ -161,7 +163,7 @@ const sfx = {
         gain.gain.linearRampToValueAtTime(0.15, t + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(out);
         osc.start(t);
         osc.stop(t + 0.13);
       });
@@ -169,11 +171,8 @@ const sfx = {
   },
   death() {
     try {
-      if (!this.ctx) {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        this.ctx = new AC();
-      }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const out = this.getOut();
+      if (!out) return;
       const now = this.ctx.currentTime;
       [240, 185, 135, 85].forEach((freq, idx) => {
         const t = now + idx * 0.11;
@@ -186,7 +185,7 @@ const sfx = {
         gain.gain.linearRampToValueAtTime(0.18, t + 0.015);
         gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(out);
         osc.start(t);
         osc.stop(t + 0.17);
       });
@@ -194,11 +193,8 @@ const sfx = {
   },
   deathAlert() {
     try {
-      if (!this.ctx) {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        this.ctx = new AC();
-      }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const out = this.getOut();
+      if (!out) return;
       const now = this.ctx.currentTime;
       [0, 0.11, 0.22].forEach((off) => {
         const osc = this.ctx.createOscillator();
@@ -209,7 +205,7 @@ const sfx = {
         gain.gain.linearRampToValueAtTime(0.11, now + off + 0.008);
         gain.gain.exponentialRampToValueAtTime(0.001, now + off + 0.075);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(out);
         osc.start(now + off);
         osc.stop(now + off + 0.08);
       });
@@ -217,11 +213,8 @@ const sfx = {
   },
   beep() {
     try {
-      if (!this.ctx) {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        this.ctx = new AC();
-      }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const out = this.getOut();
+      if (!out) return;
       const now = this.ctx.currentTime;
       [0, 0.22, 0.44].forEach((off) => {
         const t = now + off;
@@ -242,7 +235,7 @@ const sfx = {
         gain.gain.exponentialRampToValueAtTime(0.001, t + 0.20);
         osc.connect(gain);
         osc2.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(out);
         osc.start(t);
         osc2.start(t);
         osc.stop(t + 0.21);
@@ -257,16 +250,16 @@ document.addEventListener('pointerdown', (e) => {
 }, true);
 
 const bgm = {
-  ctx: null, enabled: true, playing: false, timer: null, step: 0, mode: 'lobby', volumeScale: 0.75,
+  ctx: null, enabled: true, playing: false, timer: null, step: 0, mode: 'lobby', volumeScale: _savedBgmVol / 100,
   tracks: {
-    lobby: { tempo: 460, wave: 'triangle', vol: 0.032, dur: 0.42, notes: [220.00, 261.63, 329.63, 392.00, 329.63, 261.63, 196.00, 246.94] },
+    lobby: { tempo: 460, wave: 'triangle', vol: 0.085, dur: 0.42, notes: [220.00, 261.63, 329.63, 392.00, 329.63, 261.63, 196.00, 246.94] },
     day: {
-      tempo: 540, wave: 'sine', vol: 0.036, dur: 0.50,
+      tempo: 540, wave: 'sine', vol: 0.095, dur: 0.50,
       notes: [261.63, 0, 329.63, 293.66, 246.94, 0, 261.63, 0, 220.00, 0, 261.63, 246.94, 196.00, 0, 220.00, 0, 261.63, 0, 329.63, 392.00, 329.63, 293.66, 261.63, 0],
       bass: [130.81, 130.81, 123.47, 123.47, 110.00, 110.00, 98.00, 98.00]
     },
     night: {
-      tempo: 480, wave: 'triangle', vol: 0.034, dur: 0.44,
+      tempo: 480, wave: 'triangle', vol: 0.090, dur: 0.44,
       notes: [220.00, 0, 261.63, 246.94, 196.00, 0, 174.61, 196.00, 220.00, 0, 246.94, 261.63, 293.66, 261.63, 246.94, 196.00, 164.81, 0, 196.00, 174.61, 146.83, 0, 164.81, 130.81],
       bass: [110.00, 110.00, 98.00, 87.31, 110.00, 110.00, 82.41, 73.42]
     }
@@ -279,7 +272,7 @@ const bgm = {
     if (this.ctx.state === 'suspended') this.ctx.resume();
   },
   playStep() {
-    if (!this.enabled || !this.playing || !this.ctx) return;
+    if (!this.enabled || !this.playing || !this.ctx || (this.volumeScale ?? 0) <= 0) return;
     const tr = this.tracks[this.mode] || this.tracks.lobby;
     const now = this.ctx.currentTime;
     const idx = this.step++;
@@ -348,23 +341,69 @@ document.addEventListener('pointerdown', () => {
 }, { once: false });
 
 function setBgmVolume(val) {
-  const num = Math.max(0, Math.min(100, Number(val) || 0));
+  const num = Math.max(0, Math.min(150, Number(val) || 0));
   bgm.volumeScale = num / 100;
-  const lSl = document.getElementById('lobbyBgmVol');
-  const lTx = document.getElementById('lobbyBgmVolTxt');
-  if (lSl) lSl.value = String(num);
-  if (lTx) lTx.textContent = `${num}%`;
+  try { localStorage.setItem('yeoninsiki_bgm_vol', String(num)); } catch (e) {}
+  ['lobbyBgmVol', 'modalBgmVol'].forEach(id => { const el = document.getElementById(id); if (el) el.value = String(num); });
+  ['lobbyBgmVolTxt', 'modalBgmVolTxt'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = `${num}%`; });
+}
+
+function setSfxVolume(val) {
+  const num = Math.max(0, Math.min(150, Number(val) || 0));
+  sfx.volumeScale = num / 100;
+  try { localStorage.setItem('yeoninsiki_sfx_vol', String(num)); } catch (e) {}
+  ['lobbySfxVol', 'modalSfxVol'].forEach(id => { const el = document.getElementById(id); if (el) el.value = String(num); });
+  ['lobbySfxVolTxt', 'modalSfxVolTxt'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = `${num}%`; });
 }
 
 function toggleBgm() {
   bgm.enabled = !bgm.enabled;
   const btn = document.getElementById('btnBgmToggle');
+  const mBtn = document.getElementById('modalBgmToggle');
   const gBtn = document.getElementById('refBgmBtn');
   if (btn) btn.textContent = `BGM: ${bgm.enabled ? 'ON' : 'OFF'}`;
+  if (mBtn) mBtn.textContent = `BGM: ${bgm.enabled ? 'ON' : 'OFF'}`;
   if (gBtn) gBtn.style.opacity = bgm.enabled ? '1' : '0.45';
   if (bgm.enabled) bgm.start();
   else bgm.stop();
 }
+
+function toggleSfx() {
+  sfx.enabled = !sfx.enabled;
+  const btn = document.getElementById('btnSfxToggle');
+  const mBtn = document.getElementById('modalSfxToggle');
+  if (btn) btn.textContent = `효과음: ${sfx.enabled ? 'ON' : 'OFF'}`;
+  if (mBtn) mBtn.textContent = `효과음: ${sfx.enabled ? 'ON' : 'OFF'}`;
+  if (sfx.enabled) sfx.click();
+}
+
+function openAudioSettingsModal() {
+  if (modalState.mode && modalState.mode !== 'audio_cfg') return;
+  const bgmPct = Math.round((bgm.volumeScale ?? 0.75) * 100);
+  const sfxPct = Math.round((sfx.volumeScale ?? 1.0) * 100);
+  modalState.mode = 'audio_cfg';
+  openCenterModal(`
+    <div class="modal-top-bar">음량 설정</div>
+    <div class="enc-card" style="text-align:left; display:flex; flex-direction:column; gap:10px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+        <button type="button" class="ref-mini-btn" id="modalBgmToggle" onclick="toggleBgm()">BGM: ${bgm.enabled ? 'ON' : 'OFF'}</button>
+        <input type="range" class="bgm-vol-slider" id="modalBgmVol" min="0" max="150" value="${bgmPct}" style="flex:1;" oninput="setBgmVolume(this.value)">
+        <span id="modalBgmVolTxt" style="min-width:38px; text-align:right; font-size:12px;">${bgmPct}%</span>
+      </div>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+        <button type="button" class="ref-mini-btn" id="modalSfxToggle" onclick="toggleSfx()">효과음: ${sfx.enabled ? 'ON' : 'OFF'}</button>
+        <input type="range" class="bgm-vol-slider" id="modalSfxVol" min="0" max="150" value="${sfxPct}" style="flex:1;" oninput="setSfxVolume(this.value)">
+        <span id="modalSfxVolTxt" style="min-width:38px; text-align:right; font-size:12px;">${sfxPct}%</span>
+      </div>
+    </div>
+    <button type="button" class="modal-act-btn" style="width:100%;" onclick="closeCenterModal()">닫기</button>
+  `, true);
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  setBgmVolume(_savedBgmVol);
+  setSfxVolume(_savedSfxVol);
+});
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
@@ -1319,6 +1358,7 @@ async function reconcileRoomStateFromServer() {
           sender: senderLabel,
           text: m.content,
           isSys: false,
+          isGhost,
           avatar: getParticipantAvatar(m.sender)
         });
         addChatMessage(senderLabel, m.content, null, false, targetZone, false, { isGhost });
@@ -3148,6 +3188,7 @@ async function postRefChat() {
     sender: play.me.alive ? c.name : `[사망] ${c.name}`,
     text: txt,
     isSys: false,
+    isGhost: !play.me.alive,
     avatar: play.me.avatar || null
   });
 
@@ -7678,7 +7719,7 @@ async function actRefSearch() {
 
       if (Math.random() < successProb) {
         const droppedPool = zoneDroppedItems[play.me.zone];
-        const fromFloor = Array.isArray(droppedPool) && droppedPool.length > 0 && Math.random() < 0.45;
+        const fromFloor = Array.isArray(droppedPool) && droppedPool.length > 0 && Math.random() < 0.20;
         const picked = fromFloor ? ensureItemUid(droppedPool.pop()) : pickZoneLootItem(play.me.zone);
         if (play.me.bag.length < play.me.maxBag) {
           play.me.bag.push(picked);
@@ -7935,10 +7976,8 @@ async function dropBagItem(idx) {
   if (!it) return;
   play.me.bag.splice(idx, 1);
   unequipWeaponIfRemoved(it);
-  if (!zoneDroppedItems[play.me.zone]) zoneDroppedItems[play.me.zone] = [];
-  zoneDroppedItems[play.me.zone].push(it);
   await broadcastMyStateSync();
-  await appendGameLog(`[${fmtClock()}] '${it.name}'을(를) 바닥에 내려놓았다.`);
+  await appendGameLog(`[${fmtClock()}] '${it.name}'을(를) 버렸다.`);
   refreshGameUI();
 }
 
@@ -8324,10 +8363,11 @@ function openResultReport(cause, rankNum) {
       <strong>[사후 분석 총평]</strong> ${esc(finalComment)}
     </div>
     <input type="text" class="txt-input" id="reportMemoIn" placeholder="한줄 소감을 남기세요 (선택)" maxlength="60" style="margin-bottom:8px;">
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-      <button type="button" class="btn-navy" style="width:100%;font-weight:bold;" onclick="exportTistoryHtmlLog()">로그 출력하기 (HTML)</button>
-      <button type="button" class="btn-ivory" style="width:100%;" onclick="closeReportToLobby()">다음 시뮬레이션으로 ▶</button>
-    </div>`;
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px;">
+      <button type="button" class="btn-navy" style="width:100%;font-weight:bold;font-size:12px;" onclick="exportTistoryHtmlLog(true)">로그 출력 (사망자 포함)</button>
+      <button type="button" class="btn-navy" style="width:100%;font-weight:bold;font-size:12px;" onclick="exportTistoryHtmlLog(false)">로그 출력 (사망자 제외)</button>
+    </div>
+    <button type="button" class="btn-ivory" style="width:100%;" onclick="closeReportToLobby()">다음 시뮬레이션으로 ▶</button>`;
 
   document.getElementById('reportModal').classList.add('open');
   requestAnimationFrame(() => {
@@ -8335,43 +8375,60 @@ function openResultReport(cause, rankNum) {
   });
 }
 
-function exportTistoryHtmlLog(cause, rankNum, grade, totalScore, finalComment) {
-  if (cause === undefined && lastExportReportPayload) {
-    ({ cause, rankNum, grade, totalScore, finalComment } = lastExportReportPayload);
-  }
+function exportTistoryHtmlLog(includeGhost = true) {
+  const payload = lastExportReportPayload || {};
+  const cause = payload.cause || '실험 종료';
+  const rankNum = payload.rankNum || 1;
+  const grade = payload.grade || 'B';
+  const totalScore = payload.totalScore || 0;
+  const finalComment = payload.finalComment || '';
+  const withGhost = includeGhost !== false;
+
   const c = getPickedChar();
   if (!c) return;
   const memo = (document.getElementById('reportMemoIn')?.value || '').trim();
   const nowDate = new Date().toLocaleString('ko-KR');
   const rawLogs = Array.isArray(fullSessionChatLog) ? fullSessionChatLog : [];
+  const isGhostEntry = (item) => Boolean(item && (item.isGhost || String(item.sender || '').startsWith('[사망]')));
+  const filteredLogs = withGhost ? rawLogs : rawLogs.filter(item => !isGhostEntry(item));
   const isMono = currentUiTheme === 'mono';
 
   const zoneGroups = new Map();
-  rawLogs.forEach(item => {
+  const ghostLogs = [];
+  filteredLogs.forEach(item => {
+    if (isGhostEntry(item)) {
+      ghostLogs.push(item);
+      return;
+    }
     const zKey = item.zoneName || '섬 전체';
     if (!zoneGroups.has(zKey)) zoneGroups.set(zKey, []);
     zoneGroups.get(zKey).push(item);
   });
+  if (withGhost && ghostLogs.length > 0) {
+    zoneGroups.set('사망자 대화', ghostLogs);
+  }
 
   let zonesSectionHtml = '';
   if (zoneGroups.size === 0) {
     zonesSectionHtml = `<div class="empty-note">기록된 구역별 대화 내역이 없습니다.</div>`;
   } else {
     zoneGroups.forEach((items, zName) => {
+      const isGhostSection = zName === '사망자 대화';
       const rowsHtml = items.map(item => {
         if (item.isSys) {
           return `<div class="sys-line"><span class="sys-badge">방송</span> [${esc(item.time)}] ${esc(item.text)}</div>`;
         }
         const cleanName = String(item.sender || '').replace(/^\[사망\]\s*/, '').trim();
-        const isGhost = String(item.sender || '').startsWith('[사망]');
+        const isGhost = isGhostEntry(item);
         const safeAv = safeImgUrl(item.avatar);
         const avHtml = safeAv ? `<img src="${safeAv}" alt="">` : `<span>${esc(cleanName.slice(0, 1) || '?')}</span>`;
+        const ghostZoneMeta = isGhostSection && item.zoneName ? ` <span class="chat-time">[${esc(item.zoneName)}]</span>` : '';
 
         return `
           <div class="chat-row ${isGhost ? 'is-ghost' : ''}">
             <div class="chat-av">${avHtml}</div>
             <div class="chat-body">
-              <div class="chat-meta"><strong>${esc(item.sender)}</strong> <span class="chat-time">${esc(item.time)}</span></div>
+              <div class="chat-meta"><strong>${esc(item.sender)}</strong>${ghostZoneMeta} <span class="chat-time">${esc(item.time)}</span></div>
               <div class="chat-bubble">${esc(item.text)}</div>
             </div>
           </div>`;
@@ -8384,6 +8441,9 @@ function exportTistoryHtmlLog(cause, rankNum, grade, totalScore, finalComment) {
         </section>`;
     });
   }
+
+  const modeLabel = withGhost ? '사망자 대화 포함' : '사망자 대화 제외';
+  const modeFileTag = withGhost ? '사망자포함' : '사망자제외';
 
   const themeCss = isMono ? `
     body { background: #E0E0DE; color: #2D2D2D; }
@@ -8430,7 +8490,7 @@ function exportTistoryHtmlLog(cause, rankNum, grade, totalScore, finalComment) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<title>戀人式 기록부 — ${esc(c.name)} (제 ${c.plays || 1}회)</title>
+<title>戀人式 기록부 — ${esc(c.name)} (제 ${c.plays || 1}회 · ${esc(modeLabel)})</title>
 <style>
   @import url('https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css');
   @font-face {
@@ -8470,7 +8530,7 @@ function exportTistoryHtmlLog(cause, rankNum, grade, totalScore, finalComment) {
   <header class="doc-header">
     <div>
       <div class="doc-title-main">戀人式 · 實驗現場 대화 기록부</div>
-      <div class="doc-sub">제 57 회 시뮬레이션 아카이브 · ${esc(nowDate)}</div>
+      <div class="doc-sub">제 57 회 시뮬레이션 아카이브 · ${esc(modeLabel)} · ${esc(nowDate)}</div>
     </div>
     <div class="doc-stamp">최종 ${rankNum}위 · 등급 ${esc(grade)} (${totalScore}점)</div>
   </header>
@@ -8484,7 +8544,7 @@ function exportTistoryHtmlLog(cause, rankNum, grade, totalScore, finalComment) {
     <div><strong>[사후 분석 총평]</strong> ${esc(finalComment)}</div>
     ${memo ? `<div style="margin-top:6px;font-weight:bold;">[실험체 한줄 소감] "${esc(memo)}"</div>` : ''}
   </div>
-  <div class="section-bar"><span>■ 구역별 현장 대화 아카이브</span><span>총 ${zoneGroups.size}개 구역 · ${rawLogs.length}건</span></div>
+  <div class="section-bar"><span>■ 구역별 현장 대화 아카이브 (${esc(modeLabel)})</span><span>총 ${zoneGroups.size}개 섹션 · ${filteredLogs.length}건</span></div>
   ${zonesSectionHtml}
 </div>
 </body>
@@ -8494,7 +8554,7 @@ function exportTistoryHtmlLog(cause, rankNum, grade, totalScore, finalComment) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `연인식_${c.name}_${c.plays || 1}회차_장소별기록부.html`;
+  a.download = `연인식_${c.name}_${c.plays || 1}회차_기록부_${modeFileTag}.html`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -9701,6 +9761,7 @@ function bindGameRealtime() {
           sender: senderLabel,
           text: msg.content,
           isSys: false,
+          isGhost,
           avatar: getParticipantAvatar(msg.sender)
         });
 
