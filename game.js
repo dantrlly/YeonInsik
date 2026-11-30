@@ -2014,17 +2014,121 @@ function queueTitleUnlockToasts(titleObjs) {
   _drainTitleToastQueue();
 }
 function triggerMidMatchTitleToast(titleId) {
-  if (!titleId || play.gameMode === 'infection') return;
+  if (!titleId) return;
+  play.toastedTitleIds = play.toastedTitleIds || [];
+  if (play.toastedTitleIds.includes(titleId)) return;
+  const infMidIds = new Set(['vaccine_maker', 'dna_detective', 'fortress_builder', 'midnight_hunter']);
+  if (play.gameMode === 'infection' && !infMidIds.has(titleId)) return;
   const c = getPickedChar();
   if (!c) return;
   const owned = new Set(parseCharMeta(c).titles || []);
-  play.toastedTitleIds = play.toastedTitleIds || [];
-  if (owned.has(titleId) || play.toastedTitleIds.includes(titleId)) return;
+  play.toastedTitleIds.push(titleId);
+  if (owned.has(titleId)) return;
   const obj = TITLE_CATALOG.find(t => t.id === titleId);
   if (!obj) return;
-  play.toastedTitleIds.push(titleId);
   queueTitleUnlockToasts([obj]);
   appendGameLog(`[${fmtClock()}] 【칭호 획득】 [${obj.name}] — ${obj.desc}`, true);
+}
+
+// 게임 중 달성 가능한 모든 칭호 자동 감지 (메모리 연산 · DB 쓰기 0회)
+function checkMidMatchTitleToasts() {
+  if (play.finished) return;
+  if (play.gameMode === 'infection') {
+    const infState = (typeof infectionState !== 'undefined' && infectionState) ? infectionState : null;
+    if (play.vaccineCrafted) triggerMidMatchTitleToast('vaccine_maker');
+    if (play.dnaScanned) triggerMidMatchTitleToast('dna_detective');
+    if ((play.barricadeBuildCount || 0) >= 3) triggerMidMatchTitleToast('fortress_builder');
+    if (infState && (infState.infectedKillCount || 0) >= 3) triggerMidMatchTitleToast('midnight_hunter');
+    return;
+  }
+
+  const kills = play.killCount || 0;
+  const combats = play.combatCount || 0;
+  const searches = play.searchCount || 0;
+  const itemGains = play.itemGainCount || 0;
+  const itemUses = play.itemUseCount || 0;
+  const moves = play.moveCount || 0;
+  const socials = play.socialCount || 0;
+  const distinctSocials = Array.isArray(play.socialTargets) ? play.socialTargets.length : 0;
+  const allies = play.allyCount || 0;
+  const maxAffHearts = Math.max(0, ...Object.values(affinityMap || {}).map(Number));
+  const curHour = Math.floor((play.minutes % 1440) / 60);
+  const killedNames = Array.isArray(play.killedNames) ? play.killedNames : [];
+
+  // 전투 & 무장
+  if (kills >= 1) triggerMidMatchTitleToast('first_blood');
+  if (kills >= 2) triggerMidMatchTitleToast('kill_2');
+  if (kills >= 4) triggerMidMatchTitleToast('blood_class');
+  if (kills >= 7) triggerMidMatchTitleToast('island_predator');
+  if (kills >= 10) triggerMidMatchTitleToast('kill_10');
+  if (combats >= 8) triggerMidMatchTitleToast('brawler_8');
+  if ((play.rangedKillCount || 0) >= 2) triggerMidMatchTitleToast('sniper');
+  if ((play.nightKillCount || 0) >= 2) triggerMidMatchTitleToast('night_stalker');
+  if (play.wonOutnumbered) triggerMidMatchTitleToast('one_vs_many');
+  if ((play.mineKillCount || 0) >= 1) triggerMidMatchTitleToast('mine_master');
+  if ((play.counterKillCount || 0) >= 1) triggerMidMatchTitleToast('counter_strike');
+  if ((play.statusKillCount || 0) >= 1) triggerMidMatchTitleToast('status_killer');
+  if ((play.weaponBrokeCount || 0) >= 1) triggerMidMatchTitleToast('broken_blade');
+  if (play.ambushWin) triggerMidMatchTitleToast('ambush_survivor');
+  if (play.sealedArmKill) triggerMidMatchTitleToast('sealed_right_arm');
+  if ((play.firstStrikeCount || 0) >= 4) triggerMidMatchTitleToast('first_mover_4');
+  if ((play.smokeUseCount || 0) >= 2) triggerMidMatchTitleToast('smoke_master');
+  if (play.killedFormerAlly) triggerMidMatchTitleToast('former_ally_kill');
+
+  // 탐색 · 파밍 · 생존
+  if (play.reachedDay2Dawn || (play.day >= 2 && curHour >= 6)) triggerMidMatchTitleToast('day2_dawn');
+  if (play.reachedDay3Dawn || (play.day >= 3 && curHour >= 6)) triggerMidMatchTitleToast('dawn_watcher');
+  if (play.reachedDay4Dawn || (play.day >= 4 && curHour >= 6)) triggerMidMatchTitleToast('day4_dawn');
+  if ((play.reachedDay2Dawn || (play.day >= 2 && curHour >= 6)) && !play.hadFlashlightInNight1) triggerMidMatchTitleToast('darkness_endured');
+  if ((play.reachedDay2Dawn || (play.day >= 2 && curHour >= 6)) && moves === 0) triggerMidMatchTitleToast('hikikomori');
+  if (searches >= 5) triggerMidMatchTitleToast('search_5');
+  if (searches >= 15) triggerMidMatchTitleToast('treasure_seeker');
+  if (searches >= 30) triggerMidMatchTitleToast('search_30');
+  if (itemGains >= 15) triggerMidMatchTitleToast('hoarder_15');
+  if (itemUses >= 8) triggerMidMatchTitleToast('field_medic');
+  if (itemUses >= 15) triggerMidMatchTitleToast('master_user_15');
+  if (play.supplyClaimed) triggerMidMatchTitleToast('supply_hunter');
+  if ((play.fishCount || 0) >= 3) triggerMidMatchTitleToast('angler');
+  if ((play.fishCount || 0) >= 6) triggerMidMatchTitleToast('sea_master');
+  if (play.fishedOldBoot) triggerMidMatchTitleToast('old_boot');
+  if (play.nightGuardBlocked) triggerMidMatchTitleToast('night_watch');
+  if (moves >= 18) triggerMidMatchTitleToast('wanderer');
+  if (moves >= 30) triggerMidMatchTitleToast('island_tour');
+  if (Array.isArray(play.visitedZones) && play.visitedZones.length >= 12) triggerMidMatchTitleToast('tourist_12');
+  if (Array.isArray(play.uniqueWeaponsObtained) && play.uniqueWeaponsObtained.length >= 6) triggerMidMatchTitleToast('weapon_collector');
+  if ((play.rareFoundCount || 0) >= 4) triggerMidMatchTitleToast('treasure_hunter_4');
+  if ((play.minePlantCount || 0) >= 3) triggerMidMatchTitleToast('trap_artisan');
+  if ((play.wastefulHealCount || 0) >= 4) triggerMidMatchTitleToast('wasteful_healer');
+  if ((play.fullBellyEatCount || 0) >= 5) triggerMidMatchTitleToast('full_belly_pig');
+  if ((play.ghostChatCount || 0) >= 20) triggerMidMatchTitleToast('chatty_ghost');
+  if ((play.totalSleepMinutesAll || 0) >= 720) triggerMidMatchTitleToast('sleepyhead');
+  if ((play.fullBagMoveCount || 0) >= 15) triggerMidMatchTitleToast('pack_mule');
+  if ((play.darkFumbleCount || 0) >= 5) triggerMidMatchTitleToast('dark_fumbler');
+  if ((play.chatTalkCount || 0) >= 50) triggerMidMatchTitleToast('chatterbox_50');
+
+  // 교류 · 동료 · NPC
+  if (socials >= 1) triggerMidMatchTitleToast('first_talk');
+  if (allies >= 1 || (play.me.allies || []).length >= 1) triggerMidMatchTitleToast('first_ally');
+  if ((play.persuadeSuccessCount || 0) >= 1) triggerMidMatchTitleToast('silver_tongue');
+  if ((play.persuadeSuccessCount || 0) >= 2 || socials >= 10) triggerMidMatchTitleToast('negotiator_8');
+  if (maxAffHearts >= 5) triggerMidMatchTitleToast('eternal_vow');
+  if (play.reachedDay2NightWithAlly) triggerMidMatchTitleToast('loyal_bond');
+  if ((play.rescueCount || 0) >= 2) triggerMidMatchTitleToast('savior');
+  if ((play.careCount || 0) >= 3) triggerMidMatchTitleToast('devotion');
+  if ((play.careCount || 0) >= 6) triggerMidMatchTitleToast('white_angel');
+  if ((play.giftGiveCount || 0) >= 5) triggerMidMatchTitleToast('generous_giver');
+  if ((play.giftGiveCount || 0) >= 8) triggerMidMatchTitleToast('philanthropist_8');
+  if ((play.sharedMealCount || 0) >= 3) triggerMidMatchTitleToast('shared_meal_3');
+  if (play.fedEnemy) triggerMidMatchTitleToast('feed_the_enemy');
+  if (distinctSocials >= 6 && socials >= 15) triggerMidMatchTitleToast('social_butterfly');
+  if (killedNames.includes('미나모토 시즈카')) triggerMidMatchTitleToast('npc_shizuka_duel');
+  if (killedNames.includes('타치바나 히나타')) triggerMidMatchTitleToast('npc_hinata_chef');
+  if (getAffinity('아마미야 리코') >= 5) triggerMidMatchTitleToast('npc_riko_bond');
+  if (killedNames.includes('키지마 유키')) triggerMidMatchTitleToast('npc_yuki_race');
+  if (killedNames.includes('쿠로사와 렌')) triggerMidMatchTitleToast('npc_ren_archer');
+  if (killedNames.includes('카미야 소마')) triggerMidMatchTitleToast('npc_soma_stage');
+  if (killedNames.includes('사쿠라바 미오')) triggerMidMatchTitleToast('npc_mio_encore');
+  if (getAffinity('호시노 아카리') >= 5) triggerMidMatchTitleToast('npc_akari_stars');
 }
 
 function parseCharRankHistory(c) {
@@ -3675,6 +3779,8 @@ async function giveSelectedItemToAlly(allyName, bagIdx) {
   }
   play.me.bag.splice(bagIdx, 1);
   play.giftGiveCount = (play.giftGiveCount || 0) + 1;
+  if (play.giftGiveCount >= 5) triggerMidMatchTitleToast('generous_giver');
+  if (play.giftGiveCount >= 8) triggerMidMatchTitleToast('philanthropist_8');
   unequipWeaponIfRemoved(it);
   closeCenterModal();
 
@@ -4170,6 +4276,8 @@ async function giveItemToNearNpc(npcName, bagIdx) {
   }
   play.me.bag.splice(bagIdx, 1);
   play.giftGiveCount = (play.giftGiveCount || 0) + 1;
+  if (play.giftGiveCount >= 5) triggerMidMatchTitleToast('generous_giver');
+  if (play.giftGiveCount >= 8) triggerMidMatchTitleToast('philanthropist_8');
   if (it.type === 'food' && Array.isArray(play.attackedByNames) && play.attackedByNames.includes(npcName)) {
     play.fedEnemy = true;
     triggerMidMatchTitleToast('feed_the_enemy');
@@ -6935,6 +7043,7 @@ async function triggerDay2NightSupplyDrop() {
       activeSupplyDrop = res.drop;
       sfx.beep();
       setMarqueeAlert(`【긴급 보급 투하】 ${targetZone.name} 구역에 보급 상자가 떨어졌습니다!`);
+      if (Math.floor(play.closeSec) % 2 === 0) checkMidMatchTitleToasts();
       refreshGameUI();
       drawIslandMap();
     }
@@ -6974,6 +7083,7 @@ async function claimActiveSupplyDrop() {
     if (!res || !res.ok) {
       if (res?.drop) activeSupplyDrop = res.drop;
       await appendGameLog(`[${fmtClock()}] ${res?.error || '이미 다른 참가자가 보급 상자를 챙겼다.'}`, true);
+      if (Math.floor(play.closeSec) % 2 === 0) checkMidMatchTitleToasts();
       refreshGameUI();
       drawIslandMap();
       return;
@@ -7641,6 +7751,7 @@ function startGameLoops() {
         }
       }
 
+      if (Math.floor(play.closeSec) % 2 === 0) checkMidMatchTitleToasts();
       refreshGameUI();
       drawIslandMap();
     } catch (tickErr) {
@@ -8240,6 +8351,7 @@ async function startMoveToZone(nearest, skipGroupCheck = false, overrideSecs = n
       }
 
       applyChatVisibilityFilter();
+      if (Math.floor(play.closeSec) % 2 === 0) checkMidMatchTitleToasts();
       refreshGameUI();
       drawIslandMap();
     }
@@ -10450,6 +10562,7 @@ function bindGameRealtime() {
           return;
         }
       }
+      if (Math.floor(play.closeSec) % 2 === 0) checkMidMatchTitleToasts();
       refreshGameUI();
       drawIslandMap();
     })
@@ -10839,6 +10952,7 @@ function bindGameRealtime() {
         }
         return;
       }
+      if (Math.floor(play.closeSec) % 2 === 0) checkMidMatchTitleToasts();
       refreshGameUI();
       drawIslandMap();
     })
