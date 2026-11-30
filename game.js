@@ -752,7 +752,7 @@ const LOOT_ITEMS = [
   { name: "★ 낚싯대", type: "fishing", uses: 5, rare: true, desc: "★ 희귀 · 해변/선착장/저수지/어촌에서 낚시 (5회)" },
   { name: "★ 쌍안경", type: "binocular", rare: true, desc: "★ 희귀 · 인접 구역 생존자 위치 정찰" },
   { name: "호신용 스프레이", type: "spray", uses: 2, rare: false, desc: "전투 중 사용 시 도주 성공률 +45% (2회)" },
-  { name: "호소문", type: "persuade", uses: 2, rare: false, desc: "전투 중 사용 시 설득 성공률 +40% (2회)" },
+  { name: "★ 호소문", type: "persuade", uses: 2, rare: true, desc: "★ 희귀 · 전투 중 사용 시 설득 성공률 +40% (2회)" },
   { name: "수제 방패", type: "armor", shield: 3, rare: false, desc: "착용 시 피격 피해 경감 (보호 3)" },
   { name: "비상 무전기", type: "radio", uses: 2, rare: false, desc: "섬 전체 구역별 생존자 분포 스캔 (2회)" },
   { name: "고열량 초코바", type: "food", val: 22, cures: ["피로"], rare: false, desc: "허기 +22 · 피로 즉시 해제" },
@@ -783,6 +783,7 @@ const TITLE_CATALOG = [
   // 공개 칭호 (24종)
   { id: 'first_survivor',   name: '최후의 생존자',     hidden: false, desc: '성인식 모드에서 1위 우승 달성' },
   { id: 'lover_pair_win',   name: '비익련리',          hidden: false, desc: '연인식 모드에서 최후의 연인 공동 우승 달성' },
+  { id: 'infection_vaccine_win', name: '백신의 구원자', hidden: false, desc: '감염식 모드에서 백신 완성 및 구조 헬기 탈출 승리' },
   { id: 'lone_wolf',        name: '고독한 늑대',       hidden: false, desc: '동료 영입 없이 단독으로 최종 우승 달성' },
   { id: 'top_three',        name: '최후의 문턱',       hidden: false, desc: '최종 순위 3위 이내 달성' },
   { id: 'dawn_watcher',     name: '새벽을 본 자',      hidden: false, desc: '3일차 아침(06:00)까지 생존' },
@@ -831,7 +832,9 @@ const TITLE_CATALOG = [
   { id: 'tragic_first',     name: '★ 첫 번째 희생양',  hidden: true,  desc: '32위(최초 탈락자)로 실험 종료' },
   { id: 'zone_ash',         name: '★ 금지구역의 재',   hidden: true,  desc: '폐쇄 구역 폭발로 사망' },
   { id: 'watch_your_step',  name: '★ 발밑을 조심해',   hidden: true,  desc: '지뢰 폭발로 사망' },
-  { id: 'hungry_ghost',     name: '★ 배고픈 영혼',     hidden: true,  desc: '아사(굶주림)로 사망' }
+  { id: 'hungry_ghost',     name: '★ 배고픈 영혼',     hidden: true,  desc: '아사(굶주림)로 사망' },
+  { id: 'infection_dawn_win', name: '★ 격리 해제',     hidden: true,  desc: '감염식 모드에서 구조선 귀환 또는 감염자 전원 소탕 승리' },
+  { id: 'infection_apex',   name: '★ 붉은 밤의 지배자', hidden: true,  desc: '감염식 모드에서 감염자 진영으로 섬 장악 승리' }
 ];
 
 const NPC_ROSTER = [
@@ -2456,6 +2459,7 @@ function renderWaitRoomUI() {
   const mode = waitRoom.gameMode || 'adult';
   setOptBtn('optModeAdult', mode === 'adult');
   setOptBtn('optModeLover', mode === 'lover');
+  setOptBtn('optModeInfection', mode === 'infection');
   setOptBtn('optGhostOnly', waitRoom.ghostChat === 'ghost_only');
   setOptBtn('optGhostPublic', waitRoom.ghostChat === 'public_ghost');
 
@@ -3014,10 +3018,12 @@ function getNpcState(npcName) {
       isHuman: false,
       hp: pRow ? (pRow.hp ?? MAX_HP) : MAX_HP,
       maxHp: MAX_HP,
+      maxBag: 8,
       hunger: 78 + Math.floor(Math.random() * 18),
       sleepMinutes: 180,
       condition: '양호',
       sleeping: false,
+      lastFarmAt: Date.now() - 15000,
       bag: [
         ensureItemUid({
           name: wep.name, type: 'weapon', atk: wep.baseAtk, kind: wep.kind,
@@ -3373,7 +3379,7 @@ function openAllyInteractionMenu(name) {
       <div class="ref-ally-stat-box">
         <div>HP ${st.hp}/${st.maxHp} · 허기 ${st.hunger}/100</div>
         <div>${esc(sleepTxt)} · 상태: <strong>${esc(condTxt)}</strong></div>
-        <div>소지품 (${st.bag.length}개): ${esc(bagNames)}</div>
+        <div>소지품 (${st.bag.length}/${st.maxBag || 8}): ${esc(bagNames)}</div>
       </div>
       <div class="ref-ally-grid">
         ${medicBtn}
@@ -3387,7 +3393,7 @@ function openAllyInteractionMenu(name) {
       <div class="ref-ally-stat-box">
         <div>HP ${st.hp}/${st.maxHp} · 허기 ${st.hunger}/100</div>
         <div>${esc(sleepTxt)} · 상태: <strong>${esc(condTxt)}</strong></div>
-        <div>소지품 (${st.bag.length}개): ${esc(bagNames)}</div>
+        <div>소지품 (${st.bag.length}/${st.maxBag || 8}): ${esc(bagNames)}</div>
       </div>
       <div class="ref-ally-grid">
         ${medicBtn}
@@ -3443,6 +3449,14 @@ function openAllyGiveModal(allyName) {
 async function giveSelectedItemToAlly(allyName, bagIdx) {
   const it = play.me.bag[bagIdx];
   if (!it) return closeCenterModal();
+  if (!isHumanPlayerName(allyName)) {
+    const chkSt = getNpcState(allyName);
+    if ((chkSt.bag || []).length >= (chkSt.maxBag || 8)) {
+      closeCenterModal();
+      await appendGameLog(`[${fmtClock()}] ${allyName}의 주머니가 가득 차(${chkSt.bag.length}/8) 더 줄 수 없다.`, true);
+      return;
+    }
+  }
   play.me.bag.splice(bagIdx, 1);
   unequipWeaponIfRemoved(it);
   closeCenterModal();
@@ -3927,6 +3941,14 @@ function openNearGiftExchange(npcName) {
 async function giveItemToNearNpc(npcName, bagIdx) {
   const it = play.me.bag[bagIdx];
   if (!it) return closeCenterModal();
+  if (!isHumanPlayerName(npcName)) {
+    const chkSt = getNpcState(npcName);
+    if ((chkSt.bag || []).length >= (chkSt.maxBag || 8)) {
+      closeCenterModal();
+      await appendGameLog(`[${fmtClock()}] ${npcName}의 주머니가 가득 차(${chkSt.bag.length}/8) 더 줄 수 없다.`, true);
+      return;
+    }
+  }
   play.me.bag.splice(bagIdx, 1);
   unequipWeaponIfRemoved(it);
   closeCenterModal();
@@ -4782,6 +4804,9 @@ async function applyServerBattleUpdate(bRow, autoOpenIfParticipant = true) {
     }
 
     if (bRow.status !== 'active' && !alreadyRendered) {
+      if (play.gameMode === 'infection' && typeof onInfectionServerBattleEnd === 'function') {
+        await onInfectionServerBattleEnd(bRow, clash);
+      }
       renderedBattleSeqMap[bRow.id] = curSeq;
       closedBattleIds.add(bRow.id);
       const enTeam = mySide === 'A' ? clash.sideB : clash.sideA;
@@ -6822,7 +6847,7 @@ function startGameLoops() {
           if (!st) continue;
           const isAllyNpc = isAnyHumanAlly(npc.name);
           if (st.sleeping) {
-            st.sleepMinutes = (st.sleepMinutes || 0) + minGain;
+            st.sleepMinutes = (st.sleepMinutes || 0) + minDelta;
             if (st.sleepMinutes >= 180) {
               if (st.condition === '피로') st.condition = '양호';
               if (!isAllyNpc) st.sleeping = false;
@@ -6953,6 +6978,66 @@ function startGameLoops() {
               allyRow.zone = play.me.zone;
               await sb.from('room_players').update({ zone: play.me.zone }).eq('id', allyRow.id);
             }
+            // 동료/연인 NPC 주기적 파밍 (수면·교전·이동·불침번 중 제외 · 50초 쿨다운으로 1개씩 · 최대 5개까지 파밍 / 주머니 8칸)
+            const aSt = getNpcState(allyRow.name);
+            const isOnWatchDuty = guardState.myGuard === allyRow.name && (watchOvernight || isSleepingNow);
+            const farmNowMs = Date.now();
+            if (aSt && !aSt.sleeping && !isOnWatchDuty && !inBattlePlayersSet.has(allyRow.name) && play.actionKind !== 'move') {
+              const allyBag = Array.isArray(aSt.bag) ? aSt.bag : (aSt.bag = []);
+              const hasLight = allyBag.some(i => i?.name === '손전등') || (play.me.bag || []).some(i => i?.name === '손전등');
+              const allyFarmProb = curPhase === 'day' ? 0.04 : (hasLight ? 0.015 : 0.006);
+              const cdReady = (farmNowMs - (aSt.lastFarmAt || 0)) >= 50000;
+              if (allyBag.length < 5 && cdReady && Math.random() < allyFarmProb) {
+                const picked = pickNpcFarmItem(allyRow.zone || play.me.zone);
+                if (picked) {
+                  aSt.lastFarmAt = farmNowMs;
+                  allyBag.push(picked);
+                  const equipMsg = (picked.type === 'weapon' || picked.type === 'armor')
+                    ? await equipGiftedItemOnNpc(allyRow.name, picked)
+                    : null;
+                  const roleLbl = play.gameMode === 'lover' ? '연인' : '동료';
+                  await appendGameLog(`[${fmtClock()}] ${roleLbl} ${allyRow.name}이(가) 주변을 탐색해 '${picked.name}'을(를) 챙겼다. (${allyBag.length}/8)`, true);
+                  if (equipMsg) await appendGameLog(`[${fmtClock()}] ${equipMsg}`, true);
+                }
+              }
+
+              // 허기가 낮으면(45 이하) 동료/연인 NPC가 보유 식량을 반으로 나눠먹기 제안·공유 (60초 쿨다운)
+              const canInteractMe = !isSleepingNow && !modalState.mode && !inBattlePlayersSet.has(myNameNow);
+              const isInfectedMe = play.gameMode === 'infection' && typeof infectionState !== 'undefined' && infectionState?.myRole === 'infected';
+              if (canInteractMe && !isInfectedMe && play.me.hunger <= 45 && (farmNowMs - (aSt.lastShareAt || 0)) >= 60000) {
+                const shareFoodIdx = allyBag.findIndex(i => i && i.type === 'food');
+                if (shareFoodIdx >= 0 && Math.random() < 0.08) {
+                  const sFood = allyBag.splice(shareFoodIdx, 1)[0];
+                  aSt.lastShareAt = farmNowMs;
+                  const halfVal = Math.max(8, Math.floor((sFood.val || 24) / 2));
+                  play.me.hunger = Math.min(100, play.me.hunger + halfVal);
+                  aSt.hunger = Math.min(100, (aSt.hunger ?? 80) + halfVal);
+                  if (play.me.hunger >= 30) removeMyCondition('굶주림');
+                  const roleLbl = play.gameMode === 'lover' ? '연인' : '동료';
+                  await appendGameLog(`[${fmtClock()}] 【나눠먹기】 ${roleLbl} ${allyRow.name}이(가) 배고파 보이는 당신과 '${sFood.name}'을(를) 나눠 먹었다! (허기 +${halfVal})`, true);
+                  pushDialogueToChat(allyRow.name, '배고프지? 이거 반씩 나눠 먹자.', { zone: play.me.zone, broadcast: true });
+                  await broadcastMyStateSync();
+                }
+              }
+
+              // 호감도가 높으면(♥3 이상) 동료/연인 NPC가 여유 소지품을 선물 (90초 쿨다운, 본인 무기 1개는 유지)
+              const allyHearts = getAffinity(allyRow.name);
+              if (canInteractMe && allyHearts >= 3 && (play.me.bag || []).length < play.me.maxBag && (farmNowMs - (aSt.lastGiftAt || 0)) >= 90000) {
+                const wepCnt = allyBag.filter(i => i && i.type === 'weapon').length;
+                const giftIdx = allyBag.findIndex(i => i && (i.type !== 'weapon' || wepCnt > 1));
+                const giftProb = allyHearts >= 5 ? 0.04 : (allyHearts >= 4 ? 0.03 : 0.02);
+                if (giftIdx >= 0 && Math.random() < giftProb) {
+                  const gifted = allyBag.splice(giftIdx, 1)[0];
+                  aSt.lastGiftAt = farmNowMs;
+                  play.me.bag.push(ensureItemUid({ ...gifted }));
+                  play.itemGainCount = (play.itemGainCount || 0) + 1;
+                  const roleLbl = play.gameMode === 'lover' ? '연인' : '동료';
+                  await appendGameLog(`[${fmtClock()}] 【선물】 ${roleLbl} ${allyRow.name}이(가) '${gifted.name}'을(를) 챙겨 당신에게 건네주었다!`, true);
+                  pushDialogueToChat(allyRow.name, `이거 필요할 것 같아서 챙겨뒀어. 받아 줘.`, { zone: play.me.zone, broadcast: true });
+                  await broadcastMyStateSync();
+                }
+              }
+            }
           } else if (!play.isSolo && allyRow.zone && allyRow.zone !== play.me.zone) {
             // 인간 동료가 통신 지연 등으로 떨어졌을 때 양쪽이 대기 중이면 자동 합류 (동료는 항상 같은 구역 유지)
             const allyState = humanStateMap[aName] || {};
@@ -7079,6 +7164,51 @@ function startGameLoops() {
               if (pairRow) {
                 pairRow.zone = dest;
                 await sb.from('room_players').update({ zone: dest }).eq('id', pairRow.id);
+              }
+            }
+          }
+        }
+
+        // 일반 NPC 주기적 파밍 + 자가 식사/회복 (전투·수면 중 제외, 50초 쿨다운 1개씩, 최대 5개까지 파밍 / 주머니 8칸)
+        const freeNpcs = aliveNpcs.filter(n => !isAnyHumanAlly(n.name) && !inBattlePlayersSet.has(n.name) && !getNpcState(n.name)?.sleeping);
+        const npcFarmProb = curPhase === 'day' ? 0.20 : 0.07;
+        if (freeNpcs.length && Math.random() < npcFarmProb) {
+          const farmer = freeNpcs[Math.floor(Math.random() * freeNpcs.length)];
+          const fSt = getNpcState(farmer.name);
+          if (fSt) {
+            const fBag = Array.isArray(fSt.bag) ? fSt.bag : (fSt.bag = []);
+            const nowMs = Date.now();
+            if (fBag.length < 5 && (nowMs - (fSt.lastFarmAt || 0)) >= 50000) {
+              const picked = pickNpcFarmItem(farmer.zone);
+              if (picked) {
+                fSt.lastFarmAt = nowMs;
+                fBag.push(picked);
+                if (picked.type === 'weapon' || picked.type === 'armor') {
+                  await equipGiftedItemOnNpc(farmer.name, picked);
+                }
+              }
+            }
+            // 허기 60 미만이면 보유 식량 섭취, HP 5 이상 감소 시 보유 회복템 사용
+            if ((fSt.hunger ?? 100) < 60) {
+              const foodIdx = fBag.findIndex(i => i && i.type === 'food');
+              if (foodIdx >= 0) {
+                const fItem = fBag.splice(foodIdx, 1)[0];
+                fSt.hunger = Math.min(100, (fSt.hunger ?? 60) + (fItem.val || 22));
+              }
+            }
+            if ((farmer.hp ?? MAX_HP) <= MAX_HP - 5) {
+              const healIdx = fBag.findIndex(i => i && i.type === 'heal');
+              if (healIdx >= 0) {
+                const hItem = fBag.splice(healIdx, 1)[0];
+                const healAmt = hItem.val || 5;
+                if (!play.isSolo) {
+                  const r = await callServerRpc('rpc_apply_player_hp_delta', { p_player_id: String(farmer.id), p_delta: healAmt, p_max_hp: MAX_HP });
+                  if (r && r.ok) farmer.hp = r.hp;
+                } else {
+                  farmer.hp = Math.min(MAX_HP, (farmer.hp ?? MAX_HP) + healAmt);
+                  await sb.from('room_players').update({ hp: farmer.hp }).eq('id', farmer.id);
+                }
+                fSt.hp = farmer.hp;
               }
             }
           }
@@ -7218,6 +7348,9 @@ function startGameLoops() {
 
       refreshGameUI();
       drawIslandMap();
+    } catch (tickErr) {
+      console.error('[gameTick]', tickErr);
+      try { refreshGameUI(); } catch (e) {}
     } finally {
       tickBusy = false;
     }
@@ -7542,7 +7675,7 @@ function pickZoneLootItem(zoneId) {
   if (['downtown', 'dorm', 'warehouse'].includes(zoneId)) nameList.push('고열량 초코바', '호신용 스프레이');
   if (['power', 'ruins', 'warehouse'].includes(zoneId)) nameList.push('수제 방패', '비상 무전기');
   if (['lighthouse', 'lab', 'clinic'].includes(zoneId)) nameList.push('비상 무전기', '호신용 스프레이');
-  if (['old_school', 'dorm', 'downtown', 'shrine', 'greenhouse'].includes(zoneId)) nameList.push('호소문');
+  if (['old_school', 'dorm', 'shrine'].includes(zoneId)) nameList.push('★ 호소문');
 
   const weighted = [];
   nameList.forEach(nm => {
@@ -7560,6 +7693,30 @@ function pickZoneLootItem(zoneId) {
 
   const chosenName = weighted[Math.floor(Math.random() * weighted.length)] || nameList[0];
   const found = LOOT_ITEMS.find(i => i.name === chosenName) || LOOT_ITEMS[0];
+  return ensureItemUid({ ...found });
+}
+
+function pickNpcFarmItem(zoneId) {
+  const allowedTypes = new Set(['weapon', 'food', 'heal', 'armor', 'gear', 'spray', 'repair']);
+  const z = ISLAND_ZONES.find(x => x.id === zoneId);
+  const rawNames = (z && z.pool && z.pool.length) ? [...z.pool] : LOOT_ITEMS.map(i => i.name);
+  const weighted = [];
+  rawNames.forEach(nm => {
+    const meta = LOOT_ITEMS.find(i => i.name === nm);
+    if (!meta || !allowedTypes.has(meta.type)) return;
+    const isRare = nm.startsWith('★') || Boolean(meta.rare);
+    let weight = 4;
+    if (isRare) weight = 1;
+    else if (meta.type === 'food') weight = 6;
+    else if (meta.type === 'heal') weight = 4;
+    else if (meta.type === 'weapon') weight = 3;
+    else if (meta.type === 'armor') weight = 2;
+    for (let k = 0; k < weight; k++) weighted.push(nm);
+  });
+  const chosenName = weighted.length
+    ? weighted[Math.floor(Math.random() * weighted.length)]
+    : '빵';
+  const found = LOOT_ITEMS.find(i => i.name === chosenName) || LOOT_ITEMS.find(i => i.name === '빵') || LOOT_ITEMS[0];
   return ensureItemUid({ ...found });
 }
 
@@ -8347,9 +8504,10 @@ function evaluateUnlockedTitleIds(rankNum, isWin, finalCause, nextPlays, nextWin
   const activeConds = (play.me.conditions || []).filter(cn => cn && cn !== '양호');
   const maxAffHearts = Math.max(0, ...Object.values(affinityMap || {}).map(Number));
 
-  // 공개 칭호 판정 (24종)
-  if (isWin && play.gameMode !== 'lover' && !play.escapeRouteWon) earned.push('first_survivor');
+  // 공개 칭호 판정
+  if (isWin && play.gameMode === 'adult' && !play.escapeRouteWon) earned.push('first_survivor');
   if (isWin && play.gameMode === 'lover' && !play.escapeRouteWon) earned.push('lover_pair_win');
+  if (isWin && play.gameMode === 'infection' && cause.includes('백신')) earned.push('infection_vaccine_win');
   if (isWin && allies === 0 && (play.me.allies || []).length === 0) earned.push('lone_wolf');
   if (rankNum <= 3) earned.push('top_three');
   if (play.reachedDay3Dawn || (play.day >= 3 && Math.floor((play.minutes % 1440) / 60) >= 6)) earned.push('dawn_watcher');
@@ -8400,6 +8558,8 @@ function evaluateUnlockedTitleIds(rankNum, isWin, finalCause, nextPlays, nextWin
   if (!isWin && cause.includes('폐쇄 구역')) earned.push('zone_ash');
   if (!isWin && cause.includes('지뢰')) earned.push('watch_your_step');
   if (!isWin && cause.includes('아사')) earned.push('hungry_ghost');
+  if (isWin && play.gameMode === 'infection' && (cause.includes('구조선') || cause.includes('소탕'))) earned.push('infection_dawn_win');
+  if (isWin && play.gameMode === 'infection' && cause.includes('장악 승리')) earned.push('infection_apex');
 
   return [...new Set(earned)];
 }
@@ -8809,6 +8969,7 @@ function exportTistoryHtmlLog() {
     <div><strong>[사후 분석 총평]</strong> ${esc(finalComment)}</div>
     ${memo ? `<div style="margin-top:6px;font-weight:bold;">[실험체 한줄 소감] "${esc(memo)}"</div>` : ''}
   </div>
+  ${typeof buildInfectionExportSummaryHtml === 'function' ? buildInfectionExportSummaryHtml(cause) : ''}
   <div class="section-bar"><span>■ 구역별 현장 대화 아카이브</span><span>총 ${zoneGroups.size}개 섹션 · ${rawLogs.length}건</span></div>
   ${zonesSectionHtml}
 </div>
@@ -9380,8 +9541,8 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   const { starterWep, starterFood, starterUtil } = pickRandomStarterGear(c);
   const startBag = [
     ensureItemUid({ ...starterWep, type: 'weapon' }),
-    starterFood,
-    starterUtil
+    ensureItemUid({ ...starterFood }),
+    ensureItemUid({ ...starterUtil })
   ];
 
   const strBonus = getStrBonus(c.str || 1);
@@ -9414,7 +9575,7 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   document.getElementById('refChatLog').innerHTML = '';
   document.getElementById('refGameLog').innerHTML = '';
   document.getElementById('refResultActionWrap').innerHTML = '';
-  const modeStripLabel = play.gameMode === 'lover' ? '연인식' : '성인식';
+  const modeStripLabel = play.gameMode === 'lover' ? '연인식' : (play.gameMode === 'infection' ? '감염식' : '성인식');
   document.getElementById('refCodeInfo').innerHTML = `방 코드: <strong>${esc(code)}</strong> <button type="button" class="ref-mini-btn" onclick="copyRoomCode()" style="margin-left:3px;">복사</button> · ${play.isSolo ? '솔로 ' + modeStripLabel : '멀티 ' + modeStripLabel + ' (서버 동기화)'}`;
 
   const initCombatState = buildMyCombatStatePayload();
@@ -9557,6 +9718,10 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
     }
   }
 
+  if (typeof onInfectionMatchSetup === 'function') {
+    await onInfectionMatchSetup(code, isHost, c, isSolo, opts);
+  }
+
   bindGameRealtime();
   await broadcastMyStateSync();
   startGameLoops();
@@ -9564,7 +9729,7 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   showView('viewGame');
 
   const slides = buildOpeningCutscenes(c);
-  const headerTag = play.gameMode === 'lover' ? '第 57 回 · 戀人式' : '第 57 回 · 成人式';
+  const headerTag = play.gameMode === 'lover' ? '第 57 回 · 戀人式' : (play.gameMode === 'infection' ? '第 57 回 · 感染式' : '第 57 回 · 成人式');
   startCutscene(slides, async () => {
     if (play.isSolo) return;
     const myName = c?.name || '실험체';
@@ -9800,6 +9965,12 @@ function bindGameRealtime() {
       if (!payload || modalState.mode !== 'battle' || modalState.battleId !== payload.battleId) return;
       appendModalBattleLog(`[채팅] ${payload.sender}: ${payload.text}`, false);
     })
+    .on('broadcast', { event: 'inf_evt' }, async ({ payload }) => {
+      if (play.finished || !payload) return;
+      if (typeof handleIncomingInfectionEvent === 'function') {
+        await handleIncomingInfectionEvent(payload);
+      }
+    })
     // 3. room_players 정본 동기화 (Base64 아바타 제외 경량 조회로 Egress 대폭 절감)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'room_players', filter: `room_code=eq.${play.code}` }, async () => {
       if (play.finished) return;
@@ -9880,6 +10051,13 @@ function bindGameRealtime() {
         if (msg.sender === myName) return;
         try {
           const ev = JSON.parse(msg.content);
+
+          if (ev && ev._inf) {
+            if (typeof handleIncomingInfectionEvent === 'function') {
+              await handleIncomingInfectionEvent(ev);
+            }
+            return;
+          }
 
           // 전체 대상 브로드캐스트형 P2P 이벤트는 ev.to 체크보다 먼저 처리!
           if (ev.kind === 'lover_pairs') {
@@ -10152,7 +10330,7 @@ function refreshGameUI() {
   document.getElementById('refMyName').textContent = c ? c.name : '실험체';
   const myClubEl = document.getElementById('refMyClub');
   if (myClubEl) {
-    const clubLabel = c ? (myEqTitle ? `[${myEqTitle}] ${c.club}` : c.club) : '천문부';
+    const clubLabel = c ? (myEqTitle ? `${c.club} · [${myEqTitle}]` : c.club) : '천문부';
     myClubEl.textContent = clubLabel;
     myClubEl.title = clubLabel;
   }
@@ -10420,6 +10598,7 @@ function refreshGameUI() {
 
       const div = document.createElement('div');
       div.className = 'ref-near-entry';
+      div.dataset.playerName = p.name;
       div.innerHTML = `
         <div class="ref-near-name">${avMini}${esc(p.name)}${userTag} <span style="font-size:10px;color:#8eb8ff;">HP ${p.hp}/${MAX_HP}</span></div>
         <div class="ref-near-sub">${esc(p.club || '참가자')}${esc(traitPart)}${esc(npcPairPart)} ${heartHtml}</div>

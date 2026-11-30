@@ -1227,3 +1227,24 @@ body.theme-mono .wait-slot-title {
 .chat-av:has(img) {
   background: transparent !important;
 }
+
+/* 감염식(좀비 모드) 전용 레트로 네이비/아이보리 + 모노 호환 스타일 */
+.inf-role-surv { font-weight: bold; color: #1b2a4a; }
+.inf-role-zomb { font-weight: bold; color: #7a2424; }
+.inf-modal-bar { background: #3b1c24 !important; color: #f5efe2 !important; }
+.inf-btn-alert { background: #3b1c24 !important; color: #eae2ce !important; border-color: #141c30 !important; font-weight: bold; }
+.inf-btn-alert:hover:not(:disabled) { background: #522732 !important; }
+.inf-badge { display: inline-block; padding: 0 4px; font-size: 9px; font-weight: bold; background: #3b1c24; color: #eae2ce; border: 1px solid #141c30; margin-left: 3px; }
+.inf-sab-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; flex-shrink: 0; margin-bottom: 4px; }
+.ref-gauge-fill-hp.inf-zomb-hp { background: #4a2028; }
+.ref-gauge-fill-hg.inf-zomb-hg { background: #6b2d38; }
+.ref-user-pill-fill.inf-zomb-pill { background: #6b2d38; }
+
+body.theme-mono .inf-role-surv,
+body.theme-mono .inf-role-zomb { color: #2D2D2D !important; }
+body.theme-mono .inf-modal-bar,
+body.theme-mono .inf-btn-alert,
+body.theme-mono .inf-badge { background: #2D2D2D !important; color: #E0E0DE !important; border-color: #2D2D2D !important; }
+body.theme-mono .ref-gauge-fill-hp.inf-zomb-hp,
+body.theme-mono .ref-gauge-fill-hg.inf-zomb-hg,
+body.theme-mono .ref-user-pill-fill.inf-zomb-pill { background: #2D2D2D !important; }
