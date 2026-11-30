@@ -1248,3 +1248,53 @@ body.theme-mono .inf-badge { background: #2D2D2D !important; color: #E0E0DE !imp
 body.theme-mono .ref-gauge-fill-hp.inf-zomb-hp,
 body.theme-mono .ref-gauge-fill-hg.inf-zomb-hg,
 body.theme-mono .ref-user-pill-fill.inf-zomb-pill { background: #2D2D2D !important; }
+
+/* 칭호 획득 알림 팝업 (비차단 토스트 · 네이비/아이보리 + 모노 호환) */
+.title-unlock-toast {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-16px);
+  z-index: 9999;
+  min-width: 260px;
+  max-width: 92vw;
+  background: #141c30;
+  color: #f5efe2;
+  border: 2px solid #eae2ce;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  padding: 9px 16px;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.title-unlock-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.title-unlock-toast .tut-head {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #a9c4ff;
+  margin-bottom: 2px;
+}
+.title-unlock-toast .tut-name {
+  font-size: 15px;
+  font-weight: bold;
+  color: #eae2ce;
+  margin-bottom: 2px;
+}
+.title-unlock-toast .tut-desc {
+  font-size: 11px;
+  color: #d6dfee;
+}
+body.theme-mono .title-unlock-toast {
+  background: #2D2D2D !important;
+  color: #E0E0DE !important;
+  border-color: #E0E0DE !important;
+}
+body.theme-mono .title-unlock-toast .tut-head,
+body.theme-mono .title-unlock-toast .tut-name,
+body.theme-mono .title-unlock-toast .tut-desc {
+  color: #E0E0DE !important;
+}

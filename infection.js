@@ -220,6 +220,7 @@ function resetInfectionState() {
     trapCharges: 0,
     huntProgressCount: 0,
     attackCooldowns: {},
+    globalHuntCooldownUntil: 0,
     allySuspicionShown: {},
     npcZombieHunger: {},
     lastNightSightings: [],
@@ -227,6 +228,9 @@ function resetInfectionState() {
     myIncubationHours: 0,
     zombieHunger: 100,
     infectedKillCount: 0,
+    myZombieSlainCount: 0,
+    survivorSlainByName: {},
+    infectedHuntByName: {},
     chaseTargetName: null,
     activePvpChase: null,
     ambientTimer: null,
@@ -986,10 +990,10 @@ function startInfectionAmbientLoop() {
             }
 
             zNpc.zone = nextZoneId;
-            dbUpdates.push(sb.from('room_players').update({ zone: nextZoneId }).eq('id', zNpc.id));
+            if (!play.isSolo) dbUpdates.push(sb.from('room_players').update({ zone: nextZoneId }).eq('id', zNpc.id));
           }
         }
-        if (dbUpdates.length) await Promise.allSettled(dbUpdates);
+        if (!play.isSolo && dbUpdates.length) await Promise.allSettled(dbUpdates);
       }
 
       // 생존자 유저 야간 습격 체크 (물려야만 감염 · 불침번 없는 수면 시 85% 즉시 감염)
@@ -1098,18 +1102,23 @@ if (typeof applyHourlyConditions === 'function') {
       }
     }
 
-    // 4일차 18:00 구조선 도착 승리
+    // 4일차 18:00 구조선 도착 승리 (최다 토벌 생존자만 1위 MVP · 나머지는 생존 승리)
     if (play.day >= 4 && h >= 18 && !endgameTriggered) {
       endgameTriggered = true;
       const amIInf = infectionState.myRole === 'infected';
+      const isMvp = !amIInf && amIInfectionMvp('surv_end');
+      const finalRank = isMvp ? 1 : 2;
+      const winTag = amIInf
+        ? '제한 시간 초과 — 생존자 구조선 귀환 (감염자 패배)'
+        : (isMvp ? '최다 감염체 토벌 1위(MVP) · 4일차 구조선 귀환 승리' : '4일차 저녁(18:00) 생존 및 구조선 귀환 승리');
       startCutscene([
         { visual: `<div style="font-size:20px;">【 4일차 18:00 · 격리 해제 구조선 도착 】</div>`, text: `황혼의 안개를 가르는 뱃고동 소리와 함께 섬 외곽에 구조 함정이 접안했다.` },
-        { visual: `<div style="font-size:20px;font-weight:bold;">생존자 귀환 성공</div>`, text: `끝까지 바이러스의 공포를 이겨낸 생존자들이 구조선에 올랐다. 제 57회 감염식이 종료된다.` }
+        { visual: `<div style="font-size:20px;font-weight:bold;">${esc(amIInf ? '생존자 귀환 성공' : winTag)}</div>`, text: `끝까지 바이러스의 공포를 이겨낸 생존자들이 구조선에 올랐다. 제 57회 감염식이 종료된다.` }
       ], async () => {
-        play.deathReason = amIInf ? '제한 시간 초과 — 생존자 구조선 귀환 (감염자 패배)' : '4일차 저녁(18:00)까지 생존 및 구조선 귀환 승리';
-        play.deathRank = amIInf ? 2 : 1;
-        await recordCharResult(play.deathRank, !amIInf);
-        await finishAndCleanupRoom('감염식 시간 종료', play.deathReason, play.deathRank, true);
+        play.deathReason = winTag;
+        play.deathRank = finalRank;
+        await recordCharResult(finalRank, !amIInf);
+        await finishAndCleanupRoom('감염식 시간 종료', play.deathReason, finalRank, true);
       }, '第 57 回 · 歸還 終幕');
       return;
     }
@@ -1156,9 +1165,9 @@ if (typeof applyHourlyConditions === 'function') {
       }
     }
 
-    // 현실화된 좀비 허기 감소 (밤 -4/h, 낮 -1.5/h → 하루 -66)
+    // 좀비 허기 감소 (밤 -5.2/h, 낮 -2.0/h → 하루 -86.4 · 적당한 긴장감)
     if (play.me.alive && infectionState.myRole === 'infected') {
-      const drain = isNight ? 4.0 : 1.5;
+      const drain = isNight ? 5.2 : 2.0;
       infectionState.zombieHunger = Math.max(0, Number((infectionState.zombieHunger - drain).toFixed(1)));
       play.me.hunger = Math.round(infectionState.zombieHunger);
       if (infectionState.zombieHunger <= 25 && infectionState.zombieHunger > 0) {
@@ -1419,9 +1428,18 @@ if (typeof startBattleModal === 'function') {
       await appendGameLog(`[${fmtClock()}] 같은 감염자 진영 [${target.name}]에게는 공격할 수 없습니다.`, true);
       return;
     }
-    if (amIZNow && isZombieBound(target.name)) {
-      await appendGameLog(`[${fmtClock()}] 포박된 상태입니다.`, true);
+    const myNmNow = getPickedChar()?.name;
+    if (amIZNow && myNmNow && isZombieBound(myNmNow)) {
+      await appendGameLog(`[${fmtClock()}] 밧줄에 포박된 상태라 덮칠 수 없습니다.`, true);
       return;
+    }
+    if (amIZNow) {
+      const cdUntil = Math.max(infectionState.globalHuntCooldownUntil || 0, infectionState.attackCooldowns[target.name] || 0);
+      const cdLeft = Math.ceil((cdUntil - Date.now()) / 1000);
+      if (cdLeft > 0) {
+        await appendGameLog(`[${fmtClock()}] 아직 숨을 고르는 중입니다. (${cdLeft}초 후 다시 덮치기 가능)`, true);
+        return;
+      }
     }
 
     // 밤: 각성 좀비 전용 추격전
@@ -1602,8 +1620,8 @@ async function submitPvpChaseChoice(pickVal) {
   await finalizePvpZombieChase(s);
 }
 
-function onZombieHuntSuccess(victimName) {
-  infectionState.zombieHunger = Math.min(100, infectionState.zombieHunger + 35);
+function onZombieHuntSuccess(victimName, instantConvert = false) {
+  infectionState.zombieHunger = Math.min(100, infectionState.zombieHunger + 28);
   play.me.hunger = Math.round(infectionState.zombieHunger);
   infectionState.infectedKillCount++;
   infectionState.huntProgressCount = (infectionState.huntProgressCount || 0) + 1;
@@ -1613,7 +1631,9 @@ function onZombieHuntSuccess(victimName) {
     infectionState.trapCharges = (infectionState.trapCharges || 0) + 1;
     bonusMsg = ` · 주간 함정 +1 충전(보유 ${infectionState.trapCharges})`;
   }
-  infectionState.infectedPool.add(victimName);
+  if (instantConvert) {
+    infectionState.infectedPool.add(victimName);
+  }
   return bonusMsg;
 }
 
@@ -1656,9 +1676,11 @@ async function finalizePvpZombieChase(s) {
 
   if (caught) {
     if (amIZombie) {
+      infectionState.globalHuntCooldownUntil = Date.now() + 10000;
+      infectionState.attackCooldowns[s.survivorName] = Date.now() + 18000;
       zSfx.bite();
-      const bonusMsg = onZombieHuntSuccess(s.survivorName);
-      await appendGameLog(`[${fmtClock()}] 도주 경로를 차단해 [${s.survivorName}]을(를) 덮치고 바이러스를 심었다! (허기 +35${bonusMsg})`, true);
+      const bonusMsg = onZombieHuntSuccess(s.survivorName, false);
+      await appendGameLog(`[${fmtClock()}] 도주 경로를 차단해 [${s.survivorName}]을(를) 덮치고 바이러스를 심었다! (허기 +28${bonusMsg})`, true);
     } else {
       const prefix = sPick === 'surrender' ? '저항을 포기하고 ' : (sPick === 'timeout' ? '시간 초과로 ' : `[${destName}] 길목을 차단당한 `);
       await applyBiteDamageToMe(s.zombieName, prefix);
@@ -1666,8 +1688,12 @@ async function finalizePvpZombieChase(s) {
   } else {
     sfx.flee();
     if (amIZombie) {
+      infectionState.globalHuntCooldownUntil = Date.now() + 10000;
+      infectionState.attackCooldowns[s.survivorName] = Date.now() + 18000;
+      infectionState.zombieHunger = Math.max(0, Number((infectionState.zombieHunger - 3).toFixed(1)));
+      play.me.hunger = Math.round(infectionState.zombieHunger);
       infectionState.chaseTargetName = s.survivorName;
-      await appendGameLog(`[${fmtClock()}] [${s.survivorName}]이(가) 어둠 속으로 도주했다! (추격 대상 등록)`, true);
+      await appendGameLog(`[${fmtClock()}] [${s.survivorName}]이(가) 어둠 속으로 도주했다! (변이 허기 -3 → ${play.me.hunger}/100)`, true);
     } else {
       play.me.hp = Math.max(1, play.me.hp - 2);
       if (play.pid) await sb.from('room_players').update({ hp: play.me.hp }).eq('id', play.pid);
@@ -1709,26 +1735,51 @@ async function resolveZombieHunterPredict(predictedZoneId) {
   const targetName = modalState.enemyName;
   const targetId = modalState.targetId;
   closeCenterModal();
-  infectionState.attackCooldowns[targetName] = Date.now() + 12000;
+  const nowMs = Date.now();
+  infectionState.globalHuntCooldownUntil = nowMs + 10000;
+  infectionState.attackCooldowns[targetName] = nowMs + 18000;
 
   const curZ = ISLAND_ZONES.find(z => z.id === play.me.zone);
   const adjIds = (curZ?.edges || []).filter(id => !play.banned.includes(id));
   const aiEscape = adjIds.length ? adjIds[Math.floor(Math.random() * adjIds.length)] : 'stay';
+  const tRow = play.players.find(p => String(p.id) === String(targetId));
+
+  // 무장한 NPC 생존자는 12% 확률로 반격해 습격을 저지 (좀비 허기 -6)
+  const npcWep = (typeof getNpcWeaponSpec === 'function') ? getNpcWeaponSpec(targetName) : null;
+  const isArmedAnti = npcWep && (ANTI_ZOMBIE_WEAPONS.has(npcWep.name) || (npcWep.baseAtk ?? npcWep.atk ?? 0) >= 5);
+  if (tRow && tRow.is_npc && isArmedAnti && Math.random() < 0.12) {
+    zSfx.guardBlock();
+    infectionState.zombieHunger = Math.max(0, Number((infectionState.zombieHunger - 6).toFixed(1)));
+    play.me.hunger = Math.round(infectionState.zombieHunger);
+    await appendGameLog(`[${fmtClock()}] 【무장 반격】 [${targetName}]이(가) '${npcWep.name}'(으)로 반격해 습격을 막아냈다! (변이 허기 -6 → ${play.me.hunger}/100)`, true);
+    if (infectionState.zombieHunger <= 0) {
+      play.deathReason = '반격 피해와 기아로 인한 육체 붕괴(소멸)';
+      await handleMeDead(play.deathReason);
+      return;
+    }
+    refreshGameUI();
+    drawIslandMap();
+    return;
+  }
 
   if (predictedZoneId === aiEscape || predictedZoneId === 'stay') {
     zSfx.bite();
-    const bonusMsg = onZombieHuntSuccess(targetName);
-    const tRow = play.players.find(p => String(p.id) === String(targetId));
+    const bonusMsg = onZombieHuntSuccess(targetName, false);
     if (tRow && tRow.is_npc) {
       tRow.hp = Math.max(1, (tRow.hp ?? MAX_HP) - 2);
       await sb.from('room_players').update({ hp: tRow.hp }).eq('id', tRow.id);
+      if (!infectionState.infectedPool.has(targetName)) {
+        infectionState.incubating[targetName] = infectionState.incubating[targetName]
+          ? Math.max(1, infectionState.incubating[targetName] - 1)
+          : 2;
+      }
     }
-    sendInfectionEvent({ kind: 'infected_pool_add', name: targetName }, true);
-    await appendGameLog(`[${fmtClock()}] 길목을 차단해 [${targetName}]을(를) 덮치고 바이러스를 심었다! (대상 HP -2 · 허기 +35${bonusMsg})`, true);
+    await appendGameLog(`[${fmtClock()}] 길목을 차단해 [${targetName}]을(를) 물었다! (대상 HP -2 · 잠복기 ${infectionState.incubating[targetName] || 2}h · 허기 +28${bonusMsg})`, true);
   } else {
     sfx.flee();
+    infectionState.zombieHunger = Math.max(0, Number((infectionState.zombieHunger - 3).toFixed(1)));
+    play.me.hunger = Math.round(infectionState.zombieHunger);
     const escObj = ISLAND_ZONES.find(z => z.id === aiEscape);
-    const tRow = play.players.find(p => String(p.id) === String(targetId));
     if (tRow && tRow.is_npc) {
       tRow.hp = Math.max(1, (tRow.hp ?? MAX_HP) - 2);
       if (escObj) {
@@ -1739,7 +1790,12 @@ async function resolveZombieHunterPredict(predictedZoneId) {
       }
     }
     infectionState.chaseTargetName = targetName;
-    await appendGameLog(`[${fmtClock()}] [${targetName}]이(가) 찰과상(HP -2)을 입고 어둠 속으로 도주했다!`, true);
+    await appendGameLog(`[${fmtClock()}] [${targetName}]이(가) 찰과상(HP -2)을 입고 도주했다! (변이 허기 -3 → ${play.me.hunger}/100)`, true);
+    if (infectionState.zombieHunger <= 0) {
+      play.deathReason = '감염체 기아로 인한 육체 붕괴(소멸)';
+      await handleMeDead(play.deathReason);
+      return;
+    }
   }
   checkInfectionEndConditions();
   refreshGameUI();
@@ -1861,6 +1917,7 @@ async function applyBiteDamageToMe(attackerName, prefixMsg = '') {
   }
 
   zSfx.bite();
+  play.bittenInInfection = true;
   play.me.hp = Math.max(0, play.me.hp - 2);
   if (play.pid) await sb.from('room_players').update({ hp: play.me.hp, alive: play.me.hp > 0 }).eq('id', play.pid);
 
@@ -1947,7 +2004,13 @@ async function killZombiePermanent(targetId, targetName, causeLabel) {
   }
   delete infectionState.boundZombies[targetName];
   delete infectionState.npcZombieHunger[targetName];
-  play.killCount = (play.killCount || 0) + 1;
+  const isNpcAutoCounter = typeof causeLabel === 'string' && causeLabel.includes('의 반격');
+  if (!isNpcAutoCounter) {
+    play.killCount = (play.killCount || 0) + 1;
+    infectionState.myZombieSlainCount = (infectionState.myZombieSlainCount || 0) + 1;
+    const myNm = getPickedChar()?.name;
+    if (myNm) infectionState.survivorSlainByName[myNm] = infectionState.myZombieSlainCount;
+  }
 
   if (!infectionState.slainLoggedNames.has(targetName)) {
     infectionState.slainLoggedNames.add(targetName);
@@ -1982,6 +2045,7 @@ function openDnaKitTargetModal(bagIdx) {
 async function executeDnaKitScan(bagIdx, targetName) {
   closeCenterModal();
   if (play.me.bag[bagIdx]?.type === 'dna_kit') play.me.bag.splice(bagIdx, 1);
+  play.dnaScanned = true;
   const pos = isVirusPositive(targetName);
   if (pos) infectionState.revealedInfected.add(targetName);
   const verdict = pos
@@ -2183,6 +2247,7 @@ if (typeof useBagItem === 'function') {
       });
       // 백신 제조 성공률 70%!
       if (Math.random() < 0.70) {
+        play.vaccineCrafted = true;
         play.me.bag.push(ensureItemUid({ ...INFECTION_SURVIVOR_ITEMS[2] }));
         zSfx.cure();
         await appendGameLog(`[${fmtClock()}] 【백신 제조 성공 (70%)】 [★ 완성된 백신]을 제조했다! [선착장] 또는 [등대]에서 구조 헬기를 호출하세요.`, true);
@@ -2220,6 +2285,7 @@ if (typeof useBagItem === 'function') {
       const zName = ISLAND_ZONES.find(z => z.id === zId)?.name || zId;
       const dur = getPickedChar()?.club === '요리부' ? 3 : 2;
       infectionState.barricades[zId] = (infectionState.barricades[zId] || 0) + dur;
+      play.barricadeBuildCount = (play.barricadeBuildCount || 0) + 1;
       zSfx.barricade();
       sendInfectionEvent({ kind: 'barricade_sync', zoneId: zId, left: infectionState.barricades[zId], destroyed: false, logMsg: '' }, false);
       await appendGameLog(`[${fmtClock()}] [${zName}]에 바리케이드를 구축했다. (방어 내구 ${infectionState.barricades[zId]})`, true);
@@ -2251,7 +2317,9 @@ if (typeof broadcastMyStateSync === 'function') {
         isVirusPositive: infectionState.myRole === 'infected' || infectionState.myIncubationHours > 0,
         deadAsZombie: infectionState.deadAsZombie.has(myName) || (!play.me.alive && infectionState.myRole === 'infected'),
         zombieHunger: Math.round(infectionState.zombieHunger || 0),
-        guardingFor: guardState.guardingFor || null
+        guardingFor: guardState.guardingFor || null,
+        myZombieSlainCount: infectionState.myZombieSlainCount || 0,
+        infectedKillCount: infectionState.infectedKillCount || 0
       }, false);
     }
   };
@@ -2262,6 +2330,10 @@ async function handleIncomingInfectionEvent(ev) {
   if (ev.evtId) {
     if (processedInfEvtIds.has(ev.evtId)) return;
     processedInfEvtIds.add(ev.evtId);
+    if (processedInfEvtIds.size > 500) {
+      const oldest = processedInfEvtIds.values().next().value;
+      if (oldest !== undefined) processedInfEvtIds.delete(oldest);
+    }
   }
   const myName = getPickedChar()?.name;
 
@@ -2275,6 +2347,12 @@ async function handleIncomingInfectionEvent(ev) {
       hunger: ev.deadAsZombie ? 0 : (ev.zombieHunger ?? humanStateMap[ev.name]?.hunger),
       guardingFor: ev.guardingFor
     };
+    if (typeof ev.myZombieSlainCount === 'number') {
+      infectionState.survivorSlainByName[ev.name] = ev.myZombieSlainCount;
+    }
+    if (typeof ev.infectedKillCount === 'number') {
+      infectionState.infectedHuntByName[ev.name] = ev.infectedKillCount;
+    }
     if (ev.deadAsZombie) {
       infectionState.deadAsZombie.add(ev.name);
       infectionState.infectedPool.delete(ev.name);
@@ -2376,7 +2454,7 @@ async function handleIncomingInfectionEvent(ev) {
     refreshGameUI();
   } else if (ev.kind === 'infection_vaccine_win' && !endgameTriggered) {
     if (infectionState.myRole !== 'infected') {
-      await triggerInfectionSurvivorEscapeWin();
+      await triggerInfectionSurvivorEscapeWin(ev.hero || null);
     } else {
       endgameTriggered = true;
       play.deathReason = '생존자 진영 백신 탈출 성공 (감염자 패배)';
@@ -2415,6 +2493,31 @@ if (typeof closeCenterModal === 'function') {
 // =========================================================================
 // 14. 승리 판정, 결과 보고서 요약 & HTML 기록부 통합
 // =========================================================================
+function amIInfectionMvp(winType, vaccineHeroName = null) {
+  const myName = getPickedChar()?.name;
+  if (!play.me.alive) return false;
+  if (winType === 'vaccine') {
+    return Boolean((vaccineHeroName && vaccineHeroName === myName) || play.vaccineCrafted);
+  }
+  if (winType === 'surv_end') {
+    const mySlain = infectionState.myZombieSlainCount || 0;
+    if (mySlain <= 0) return false;
+    const otherMax = Math.max(0, ...Object.entries(infectionState.survivorSlainByName || {})
+      .filter(([nm]) => nm !== myName)
+      .map(([, v]) => Number(v || 0)));
+    return mySlain >= otherMax;
+  }
+  if (winType === 'zombie_win') {
+    const myHunt = infectionState.infectedKillCount || 0;
+    if (myHunt <= 0) return false;
+    const otherMax = Math.max(0, ...Object.entries(infectionState.infectedHuntByName || {})
+      .filter(([nm]) => nm !== myName)
+      .map(([, v]) => Number(v || 0)));
+    return myHunt >= otherMax;
+  }
+  return false;
+}
+
 function checkInfectionEndConditions() {
   if (!infectionState.active || endgameTriggered || play.finished) return;
   const aliveList = (play.players || []).filter(p => p.alive && (p.hp ?? MAX_HP) > 0 && !infectionState.deadAsZombie.has(p.name));
@@ -2426,44 +2529,57 @@ function checkInfectionEndConditions() {
   if (aliveSurv.length === 0) {
     endgameTriggered = true;
     const amIInf = infectionState.myRole === 'infected';
+    const isMvp = amIInf && amIInfectionMvp('zombie_win');
+    const finalRank = isMvp ? 1 : 2;
+    const winTag = isMvp ? '감염자 최다 사냥 1위(MVP) · 섬 장악 승리' : (amIInf ? '감염자 진영 섬 장악 승리' : '변이 바이러스 전원 감염 패배');
     startCutscene([
       { visual: `<div style="font-size:22px;">【 感染式 · 마지막 불빛의 소멸 】</div>`, text: `섬의 모든 구역에서 생존자의 발소리가 끊겼다.` },
-      { visual: `<div style="font-size:20px;font-weight:bold;">${amIInf ? '감염자 진영 섬 장악 승리' : '인류 전멸 · 실험 실패'}</div>`, text: amIInf ? `섬 전체가 변이체의 영역이 되었다. 제 57회 감염식 종료.` : `결국 누구도 백신을 완성하지 못한 채 섬이 잠식되었다.` }
+      { visual: `<div style="font-size:20px;font-weight:bold;">${esc(winTag)}</div>`, text: amIInf ? `섬 전체가 변이체의 영역이 되었다. 제 57회 감염식 종료.` : `결국 누구도 백신을 완성하지 못한 채 섬이 잠식되었다.` }
     ], async () => {
-      play.deathReason = amIInf ? '감염자 진영 섬 장악 승리' : '변이 바이러스 전원 감염 패배';
-      play.deathRank = amIInf ? 1 : 2;
-      await recordCharResult(play.deathRank, amIInf);
-      await finishAndCleanupRoom('감염식 종료', play.deathReason, play.deathRank, true);
+      play.deathReason = winTag;
+      play.deathRank = finalRank;
+      await recordCharResult(finalRank, amIInf);
+      await finishAndCleanupRoom('감염식 종료', play.deathReason, finalRank, true);
     }, '第 57 回 · 感染式 終幕');
     return;
   }
 
   if (infectionState.firstNightReached && aliveInf.length === 0) {
     endgameTriggered = true;
+    const isMvp = infectionState.myRole !== 'infected' && amIInfectionMvp('surv_end');
+    const finalRank = isMvp ? 1 : 2;
+    const winTag = isMvp ? '최다 감염체 토벌 1위(MVP) · 모든 감염자 소탕 생환' : '모든 감염자 소탕 및 생존자 진영 승리';
     startCutscene([
       { visual: `<div style="font-size:22px;">【 感染式 · 어둠의 종식 】</div>`, text: `마지막 변이체가 쓰러지며 섬을 뒤덮었던 어둠이 걷혔다.` },
-      { visual: `<div style="font-size:20px;font-weight:bold;">생존자 진영 완전 소탕 승리</div>`, text: `모든 감염자가 소탕되어 격리가 해제되었다.` }
+      { visual: `<div style="font-size:20px;font-weight:bold;">${esc(winTag)}</div>`, text: `모든 감염자가 소탕되어 격리가 해제되었다.` }
     ], async () => {
-      play.deathReason = '모든 감염자 소탕 및 생존자 생환';
-      play.deathRank = 1;
-      await recordCharResult(1, true);
-      await finishAndCleanupRoom('감염식 생존 승리', play.deathReason, 1, true);
+      play.deathReason = winTag;
+      play.deathRank = finalRank;
+      await recordCharResult(finalRank, true);
+      await finishAndCleanupRoom('감염식 생존 승리', play.deathReason, finalRank, true);
     }, '第 57 回 · 生還 終幕');
   }
 }
 
-async function triggerInfectionSurvivorEscapeWin() {
+async function triggerInfectionSurvivorEscapeWin(remoteHeroName = null) {
   if (endgameTriggered) return;
   endgameTriggered = true;
-  sendInfectionEvent({ kind: 'infection_vaccine_win', hero: getPickedChar()?.name }, true);
+  const myName = getPickedChar()?.name;
+  const heroName = remoteHeroName || myName;
+  if (!remoteHeroName) {
+    sendInfectionEvent({ kind: 'infection_vaccine_win', hero: myName }, true);
+  }
+  const isMvp = amIInfectionMvp('vaccine', heroName);
+  const finalRank = isMvp ? 1 : 2;
+  const winTag = isMvp ? '백신 제조·호출 1위(MVP) · 구조 헬기 탈출 승리' : '완성된 백신 확보 및 생존자 진영 탈출 승리';
   startCutscene([
     { visual: `<div style="font-size:22px;">【 構造 헬기 호출 · 백신 확보 】</div>`, text: `완성된 백신의 생체 인증 코드가 전송되며 구조 헬기가 해안 상공에 하강했다.` },
-    { visual: `<div style="font-size:20px;font-weight:bold;">백신 탈출 성공 · 생존자 승리</div>`, text: `살아남은 실험체들은 무사히 헬기에 올라 섬을 벗어났다.` }
+    { visual: `<div style="font-size:20px;font-weight:bold;">${esc(winTag)}</div>`, text: `살아남은 실험체들은 무사히 헬기에 올라 섬을 벗어났다.` }
   ], async () => {
-    play.deathReason = '완성된 백신 확보 및 구조 헬기 탈출 승리';
-    play.deathRank = 1;
-    await recordCharResult(1, true);
-    await finishAndCleanupRoom('백신 탈출 승리', play.deathReason, 1, true);
+    play.deathReason = winTag;
+    play.deathRank = finalRank;
+    await recordCharResult(finalRank, true);
+    await finishAndCleanupRoom('백신 탈출 승리', play.deathReason, finalRank, true);
   }, '第 57 回 · 脫出 終幕');
 }
 
@@ -2742,7 +2858,8 @@ if (typeof refreshGameUI === 'function') {
           }
         }
       } else if (amIActiveZ) {
-        const cdLeft = Math.max(0, Math.ceil(((infectionState.attackCooldowns[p.name] || 0) - Date.now()) / 1000));
+        const cdUntil = Math.max(infectionState.globalHuntCooldownUntil || 0, infectionState.attackCooldowns[p.name] || 0);
+        const cdLeft = Math.max(0, Math.ceil((cdUntil - Date.now()) / 1000));
         const isChase = infectionState.chaseTargetName === p.name;
         if (isChase && nameDiv) nameDiv.innerHTML = `${esc(p.name)} <span class="inf-badge">추격대상</span>`;
         if (btns) {

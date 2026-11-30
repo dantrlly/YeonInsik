@@ -242,6 +242,48 @@ const sfx = {
         osc2.stop(t + 0.21);
       });
     } catch (e) {}
+  },
+  titleUnlock(isHidden = false) {
+    try {
+      const out = this.getOut();
+      if (!out) return;
+      const now = this.ctx.currentTime;
+      const notes = isHidden
+        ? [
+            [783.99, 0.00, 0.13, 0.14], // G5
+            [987.77, 0.08, 0.13, 0.14], // B5
+            [1174.66, 0.16, 0.15, 0.15], // D6
+            [1567.98, 0.25, 0.34, 0.17]  // G6 (반짝!)
+          ]
+        : [
+            [659.25, 0.00, 0.11, 0.13], // E5
+            [880.00, 0.08, 0.13, 0.14], // A5
+            [1318.51, 0.17, 0.28, 0.15] // E6 (띠-리-링!)
+          ];
+      notes.forEach(([freq, off, dur, vol]) => {
+        const t = now + off;
+        const osc = this.ctx.createOscillator();
+        const over = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        over.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        over.frequency.setValueAtTime(freq * 2, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(vol, t + 0.014);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        const overGain = this.ctx.createGain();
+        overGain.gain.setValueAtTime(0.18, t);
+        osc.connect(gain);
+        over.connect(overGain);
+        overGain.connect(gain);
+        gain.connect(out);
+        osc.start(t);
+        over.start(t);
+        osc.stop(t + dur + 0.02);
+        over.stop(t + dur + 0.02);
+      });
+    } catch (e) {}
   }
 };
 
@@ -780,61 +822,164 @@ const SUPPLY_CRATE_ITEMS = [
 
 // 칭호 도감 (공개 24종 + 히든 26종 = 총 50종 · 히든 미획득 시 이름만 공개하고 조건은 ????)
 const TITLE_CATALOG = [
-  // 공개 칭호 (24종)
-  { id: 'first_survivor',   name: '최후의 생존자',     hidden: false, desc: '성인식 모드에서 1위 우승 달성' },
-  { id: 'lover_pair_win',   name: '비익련리',          hidden: false, desc: '연인식 모드에서 최후의 연인 공동 우승 달성' },
-  { id: 'infection_vaccine_win', name: '백신의 구원자', hidden: false, desc: '감염식 모드에서 백신 완성 및 구조 헬기 탈출 승리' },
-  { id: 'lone_wolf',        name: '고독한 늑대',       hidden: false, desc: '동료 영입 없이 단독으로 최종 우승 달성' },
-  { id: 'top_three',        name: '최후의 문턱',       hidden: false, desc: '최종 순위 3위 이내 달성' },
-  { id: 'dawn_watcher',     name: '새벽을 본 자',      hidden: false, desc: '3일차 아침(06:00)까지 생존' },
-  { id: 'first_blood',      name: '첫 번째 피',        hidden: false, desc: '한 게임에서 처음으로 상대 1명 이상 직접 처치' },
-  { id: 'blood_class',      name: '피의 교실',         hidden: false, desc: '한 게임에서 4명 이상 직접 처치' },
-  { id: 'island_predator',  name: '섬의 포식자',       hidden: false, desc: '한 게임에서 7명 이상 직접 처치' },
-  { id: 'sniper',           name: '명사수',            hidden: false, desc: '한 게임에서 원거리 무기로 2명 이상 처치' },
-  { id: 'eternal_vow',      name: '영원한 서약',       hidden: false, desc: 'NPC 호감도 ♥5(만렙) 달성' },
-  { id: 'loyal_bond',       name: '끝없는 신뢰',       hidden: false, desc: '동료·연인과 함께 2일차 밤(18:00) 이후까지 생존' },
-  { id: 'savior',           name: '구원자',            hidden: false, desc: '한 게임에서 구출 개입 2회 이상 수행' },
-  { id: 'devotion',         name: '헌신의 손길',       hidden: false, desc: '동료·연인에게 먹여주기 또는 치료 3회 이상 수행' },
-  { id: 'social_butterfly', name: '섬의 마당발',       hidden: false, desc: '서로 다른 6명 이상과 교류하고 총 교류 15회 이상 달성' },
-  { id: 'treasure_seeker',  name: '섬의 탐색가',       hidden: false, desc: '한 게임에서 구역 탐색 15회 이상 수행' },
-  { id: 'field_medic',      name: '야전 의무관',       hidden: false, desc: '한 게임에서 아이템 사용 8회 이상 수행' },
-  { id: 'supply_hunter',    name: '하늘의 선물',       hidden: false, desc: '2일차 밤 긴급 보급 상자 개봉 성공' },
-  { id: 'angler',           name: '강태공',            hidden: false, desc: '한 게임에서 낚시 3회 이상 성공' },
-  { id: 'night_watch',      name: '밤의 파수꾼',       hidden: false, desc: '불침번 경계로 야간 기습 방어 성공' },
-  { id: 'wanderer',         name: '발이 부르트도록',   hidden: false, desc: '한 게임에서 구역 이동 18회 이상 달성' },
-  { id: 'escape_artist',    name: '도주의 달인',       hidden: false, desc: '전투 도주 5회 이상 성공 후 최종 5위 이내 진입' },
-  { id: 'chronicler',       name: '섬의 기록자',       hidden: false, desc: '누적 시뮬레이션 5회 이상 참여' },
-  { id: 'veteran',          name: '백전노장',          hidden: false, desc: '누적 시뮬레이션 10회 이상 참여' },
-  { id: 'win_streak_5',     name: '전설의 실험체',     hidden: false, desc: '누적 1위 우승 5회 달성' },
-  // 히든 칭호 (26종 — 미획득 시 이름만 공개, 조건 ????)
-  { id: 'hp1_miracle',      name: '★ 실낱같은 숨결',   hidden: true,  desc: `HP가 정확히 1/${MAX_HP}인 상태로 최종 우승 달성` },
-  { id: 'perfect_hp_win',   name: '★ 무결점의 생존',   hidden: true,  desc: `HP ${MAX_HP}/${MAX_HP} 풀체력 상태로 최종 우승 달성` },
-  { id: 'bloodless_hand',   name: '★ 깨끗한 손',       hidden: true,  desc: '단 한 명도 직접 처치하지 않고(0킬) 최종 우승 달성' },
-  { id: 'untouchable_zero', name: '★ 무혈입성',        hidden: true,  desc: '교전 0회 · 0킬로 최종 우승 달성' },
-  { id: 'red_graduation',   name: '★ 붉은 졸업식',     hidden: true,  desc: '5명 이상 직접 처치한 뒤 단독 최종 우승 달성' },
-  { id: 'iron_wall',        name: '★ 강철의 방패',     hidden: true,  desc: '한 게임에서 5회 이상 교전을 치르고 최종 우승 달성' },
-  { id: 'night_stalker',    name: '★ 어둠의 사냥꾼',   hidden: true,  desc: '야간 시간대(18:00~05:59)에 2명 이상 직접 처치' },
-  { id: 'barehand_miracle', name: '★ 맨손의 기적',     hidden: true,  desc: '무기로 한 번도 공격하지 않고(맨손) 최종 우승 달성' },
-  { id: 'one_vs_many',      name: '★ 일당백의 증명',   hidden: true,  desc: '1대2 이상 다인 전투에서 도주 없이 격파 승리' },
-  { id: 'hell_returner',    name: '★ 지옥에서 돌아온 자', hidden: true, desc: '상태이상 2종 이상 동시 보유 상태로 최종 우승 달성' },
-  { id: 'no_sleep_win',     name: '★ 잠들지 않는 눈',  hidden: true,  desc: '단 한 번도 잠들지 않고 끝까지 살아남아 최종 우승' },
-  { id: 'last_meal',        name: '★ 만찬의 생존자',   hidden: true,  desc: '허기 90 이상을 유지한 상태로 최종 우승 달성' },
-  { id: 'starving_victor',  name: '★ 굶주린 승리자',   hidden: true,  desc: '허기 15 이하의 극한 굶주림 상태로 최종 우승 달성' },
-  { id: 'mine_master',      name: '★ 함정 마스터',     hidden: true,  desc: '매설한 지뢰로 1명 이상 처치' },
-  { id: 'betrayer_crown',   name: '★ 피 묻은 반지',    hidden: true,  desc: '일방 파기 아이템 사용 후 최종 우승 또는 고독사 처형' },
-  { id: 'heartbreaker',     name: '★ 엇갈린 맹세',     hidden: true,  desc: '연인식에서 초기 연인과 헤어진 뒤 새 연인과 최후의 연인 공동 우승' },
-  { id: 'solo_lover_end',   name: '★ 홀로 남은 신부',  hidden: true,  desc: '연인식에서 연인을 잃고 고독사 처형으로 실험 종료' },
-  { id: 'falling_stars',    name: '★ 함께 지는 별',    hidden: true,  desc: '연인식 동반 자결(비익련리) 엔딩 도달' },
-  { id: 'self_end',         name: '★ 스스로 내린 막',  hidden: true,  desc: '자결을 선택해 실험 종료' },
-  { id: 'escape_boat',      name: '★ 안개 너머의 항해', hidden: true, desc: '선착장에서 구명정 가동 탈출 성공' },
-  { id: 'escape_hack',      name: '★ 규칙 파괴자',     hidden: true,  desc: '등대 송신탑 목걸이 제어 해킹 탈출 성공' },
-  { id: 'escape_flare',     name: '★ 붉은 신호탄',     hidden: true,  desc: '3일차 이후 절벽/등대에서 헬기 구조 신호 탈출 성공' },
-  { id: 'tragic_first',     name: '★ 첫 번째 희생양',  hidden: true,  desc: '32위(최초 탈락자)로 실험 종료' },
-  { id: 'zone_ash',         name: '★ 금지구역의 재',   hidden: true,  desc: '폐쇄 구역 폭발로 사망' },
-  { id: 'watch_your_step',  name: '★ 발밑을 조심해',   hidden: true,  desc: '지뢰 폭발로 사망' },
-  { id: 'hungry_ghost',     name: '★ 배고픈 영혼',     hidden: true,  desc: '아사(굶주림)로 사망' },
-  { id: 'infection_dawn_win', name: '★ 격리 해제',     hidden: true,  desc: '감염식 모드에서 구조선 귀환 또는 감염자 전원 소탕 승리' },
-  { id: 'infection_apex',   name: '★ 붉은 밤의 지배자', hidden: true,  desc: '감염식 모드에서 감염자 진영으로 섬 장악 승리' }
+  // 공개 칭호 (77종)
+  // 1) 모드 우승 & 상위권
+  { id: 'first_survivor',     name: '최후의 생존자',       hidden: false, desc: '성인식 모드에서 1위 우승 달성' },
+  { id: 'lover_pair_win',     name: '비익련리',            hidden: false, desc: '연인식 모드에서 최후의 연인 공동 우승 달성' },
+  { id: 'infection_dawn_win', name: '격리 해제',           hidden: false, desc: '감염식 모드에서 구조선 귀환 또는 감염자 전원 소탕 승리' },
+  { id: 'infection_apex',     name: '붉은 밤의 지배자',    hidden: false, desc: '감염식 모드에서 감염자 진영으로 섬 장악 승리' },
+  { id: 'lone_wolf',          name: '고독한 늑대',         hidden: false, desc: '동료 영입 없이 단독으로 최종 우승 달성' },
+  { id: 'top_three',          name: '최후의 문턱',         hidden: false, desc: '최종 순위 3위 이내 달성' },
+  { id: 'adult_win_3',        name: '성인의 증명',         hidden: false, desc: '성인식 모드 누적 우승 3회 달성' },
+  { id: 'lover_win_3',        name: '영원한 연인',         hidden: false, desc: '연인식 모드 누적 우승 3회 달성' },
+  // 2) 누적 참여 & 누적 우승
+  { id: 'play_1',             name: '첫 발걸음',           hidden: false, desc: '시뮬레이션 첫 1회 참여' },
+  { id: 'play_3',             name: '섬에 익숙한 자',      hidden: false, desc: '누적 시뮬레이션 3회 이상 참여' },
+  { id: 'chronicler',         name: '섬의 기록자',         hidden: false, desc: '누적 시뮬레이션 5회 이상 참여' },
+  { id: 'veteran',            name: '백전노장',            hidden: false, desc: '누적 시뮬레이션 10회 이상 참여' },
+  { id: 'play_20',            name: '되풀이되는 실험',     hidden: false, desc: '누적 시뮬레이션 20회 이상 참여' },
+  { id: 'play_30',            name: '섬의 단골손님',       hidden: false, desc: '누적 시뮬레이션 30회 이상 참여' },
+  { id: 'play_50',            name: '오십 번의 계절',      hidden: false, desc: '누적 시뮬레이션 50회 이상 참여' },
+  { id: 'play_75',            name: '끝없는 윤회',         hidden: false, desc: '누적 시뮬레이션 75회 이상 참여' },
+  { id: 'play_100',           name: '백 번의 연인식',      hidden: false, desc: '누적 시뮬레이션 100회 이상 참여' },
+  { id: 'win_2',              name: '재현된 승리',         hidden: false, desc: '누적 1위 우승 2회 달성' },
+  { id: 'win_3',              name: '섬의 강자',           hidden: false, desc: '누적 1위 우승 3회 달성' },
+  { id: 'win_streak_5',       name: '전설의 실험체',       hidden: false, desc: '누적 1위 우승 5회 달성' },
+  { id: 'win_10',             name: '절대자의 왕관',       hidden: false, desc: '누적 1위 우승 10회 달성' },
+  { id: 'win_20',             name: '신화가 된 실험체',    hidden: false, desc: '누적 1위 우승 20회 달성' },
+  { id: 'win_50',             name: '섬의 지배자',         hidden: false, desc: '누적 1위 우승 50회 달성' },
+  { id: 'top3_10',            name: '꾸준한 생존본능',     hidden: false, desc: '누적 TOP 3 진입 10회 달성' },
+  { id: 'top5_20',            name: '질긴 생명력',         hidden: false, desc: '누적 TOP 5 진입 20회 달성' },
+  // 3) 전투 & 무장
+  { id: 'first_blood',        name: '첫 번째 피',          hidden: false, desc: '한 게임에서 처음으로 상대 1명 이상 직접 처치' },
+  { id: 'kill_2',             name: '두 번째 손길',        hidden: false, desc: '한 게임에서 2명 이상 직접 처치' },
+  { id: 'blood_class',        name: '피의 교실',           hidden: false, desc: '한 게임에서 4명 이상 직접 처치' },
+  { id: 'island_predator',    name: '섬의 포식자',         hidden: false, desc: '한 게임에서 7명 이상 직접 처치' },
+  { id: 'kill_10',            name: '학살의 밤',           hidden: false, desc: '한 게임에서 10명 이상 직접 처치' },
+  { id: 'red_graduation',     name: '붉은 졸업식',         hidden: false, desc: '5명 이상 직접 처치한 뒤 단독 최종 우승 달성' },
+  { id: 'iron_wall',          name: '강철의 방패',         hidden: false, desc: '한 게임에서 5회 이상 교전을 치르고 최종 우승 달성' },
+  { id: 'brawler_8',          name: '싸움꾼',              hidden: false, desc: '한 게임에서 교전 8회 이상 치르기' },
+  { id: 'sniper',             name: '명사수',              hidden: false, desc: '한 게임에서 원거리 무기로 2명 이상 처치' },
+  { id: 'night_stalker',      name: '어둠의 사냥꾼',       hidden: false, desc: '야간 시간대(18:00~05:59)에 2명 이상 직접 처치' },
+  { id: 'one_vs_many',        name: '일당백의 증명',       hidden: false, desc: '1대2 이상 다인 전투에서 도주 없이 격파 승리' },
+  { id: 'mine_master',        name: '함정 마스터',         hidden: false, desc: '매설한 지뢰로 1명 이상 처치' },
+  { id: 'counter_strike',     name: '반격의 일격',         hidden: false, desc: '피격 이후 역전 처치 또는 검도부 반격 처치 달성' },
+  { id: 'status_killer',      name: '피의 낙인',           hidden: false, desc: '출혈·중독·부상 등 상태이상 부여 무기로 처치' },
+  { id: 'broken_blade',       name: '부러진 검',           hidden: false, desc: '전투 중 장착 무기 내구도 완전 파손 경험' },
+  { id: 'armored_victor',     name: '철벽의 무장',         hidden: false, desc: '방어구(보호)를 착용한 상태로 최종 우승 달성' },
+  { id: 'ambush_survivor',    name: '기습 생존자',         hidden: false, desc: '야간 기습 또는 시비 걸기 전투에서 승리' },
+  // 4) 탐색 · 파밍 · 생존
+  { id: 'day2_dawn',          name: '첫날밤을 넘긴 자',    hidden: false, desc: '2일차 아침(06:00)까지 생존' },
+  { id: 'dawn_watcher',       name: '새벽을 본 자',        hidden: false, desc: '3일차 아침(06:00)까지 생존' },
+  { id: 'day4_dawn',          name: '사흘의 끝',           hidden: false, desc: '4일차 아침(06:00)까지 생존' },
+  { id: 'search_5',           name: '초보 수색대',         hidden: false, desc: '한 게임에서 구역 탐색 5회 이상 수행' },
+  { id: 'treasure_seeker',    name: '섬의 탐색가',         hidden: false, desc: '한 게임에서 구역 탐색 15회 이상 수행' },
+  { id: 'search_30',          name: '샅샅이 뒤진자',       hidden: false, desc: '한 게임에서 구역 탐색 30회 이상 수행' },
+  { id: 'hoarder_15',         name: '보부상',              hidden: false, desc: '한 게임에서 아이템 15개 이상 획득' },
+  { id: 'field_medic',        name: '야전 의무관',         hidden: false, desc: '한 게임에서 아이템 사용 8회 이상 수행' },
+  { id: 'master_user_15',     name: '만능 생존가',         hidden: false, desc: '한 게임에서 아이템 사용 15회 이상 수행' },
+  { id: 'supply_hunter',      name: '하늘의 선물',         hidden: false, desc: '2일차 밤 긴급 보급 상자 개봉 성공' },
+  { id: 'angler',             name: '강태공',              hidden: false, desc: '한 게임에서 낚시 3회 이상 성공' },
+  { id: 'sea_master',         name: '바다의 주인',         hidden: false, desc: '한 게임에서 낚시 6회 이상 성공' },
+  { id: 'night_watch',        name: '밤의 파수꾼',         hidden: false, desc: '불침번 경계로 야간 기습 방어 성공' },
+  { id: 'wanderer',           name: '발이 부르트도록',     hidden: false, desc: '한 게임에서 구역 이동 18회 이상 달성' },
+  { id: 'island_tour',        name: '섬 일주',             hidden: false, desc: '한 게임에서 구역 이동 30회 이상 달성' },
+  { id: 'escape_artist',      name: '도주의 달인',         hidden: false, desc: '전투 도주 5회 이상 성공 후 최종 5위 이내 진입' },
+  // 5) 교류 · 동료 · 감염식 활동
+  { id: 'first_talk',         name: '처음 건넨 말',        hidden: false, desc: '한 게임에서 첫 교류(대화/선물) 성공' },
+  { id: 'first_ally',         name: '함께 걷는 길',        hidden: false, desc: '한 게임에서 동료 또는 연인 영입 성공' },
+  { id: 'silver_tongue',      name: '세 치 혀',            hidden: false, desc: '전투 중 설득으로 교전 종결 성공' },
+  { id: 'eternal_vow',        name: '영원한 서약',         hidden: false, desc: 'NPC 호감도 ♥5(만렙) 달성' },
+  { id: 'perfect_trust',      name: '완벽한 신뢰',         hidden: false, desc: '호감도 ♥5 동료·연인과 함께 최종 우승 달성' },
+  { id: 'loyal_bond',         name: '끝없는 신뢰',         hidden: false, desc: '동료·연인과 함께 2일차 밤(18:00) 이후까지 생존' },
+  { id: 'savior',             name: '구원자',              hidden: false, desc: '한 게임에서 구출 개입 2회 이상 수행' },
+  { id: 'devotion',           name: '헌신의 손길',         hidden: false, desc: '동료·연인에게 먹여주기 또는 치료 3회 이상 수행' },
+  { id: 'generous_giver',     name: '아낌없이 주는 나무',  hidden: false, desc: '한 게임에서 선물/건네주기 5회 이상 수행' },
+  { id: 'social_butterfly',   name: '섬의 마당발',         hidden: false, desc: '서로 다른 6명 이상과 교류하고 총 교류 15회 이상 달성' },
+  { id: 'dna_detective',      name: '진실의 감별사',       hidden: false, desc: '감염식에서 DNA 추출 키트로 바이러스 보균 여부 감별' },
+  { id: 'fortress_builder',   name: '철통 봉쇄',           hidden: false, desc: '감염식에서 한 게임에 바리케이드 3회 이상 구축' },
+  { id: 'midnight_hunter',    name: '한밤의 포식자',       hidden: false, desc: '감염자로 한 게임에서 3명 이상 사냥(물기) 성공' },
+  // 6) 예능 · 성향 · 수집 · NPC · 누적 공개 칭호 (36종)
+  { id: 'wasteful_healer',    name: '낭비벽',              hidden: false, desc: `HP가 가득 찬(${MAX_HP}/${MAX_HP}) 상태에서 회복 아이템 4회 이상 사용` },
+  { id: 'full_belly_pig',     name: '배부른 돼지',         hidden: false, desc: '허기가 가득(100)인데도 음식을 5회 이상 먹음' },
+  { id: 'chatty_ghost',       name: '말 많은 유령',        hidden: false, desc: '사망 후 유령 채팅을 20회 이상 입력' },
+  { id: 'sleepyhead',         name: '잠꾸러기',            hidden: false, desc: '한 게임에서 누적 수면 12시간 이상 달성' },
+  { id: 'pack_mule',          name: '짐꾼',                hidden: false, desc: '가방이 가득 찬 상태로 구역 이동 15회 이상' },
+  { id: 'hikikomori',         name: '히키코모리',          hidden: false, desc: '시작 구역에서 단 한 번도 이동하지 않고 2일차 아침까지 생존' },
+  { id: 'human_shield',       name: '인간 방패',           hidden: false, desc: '한 게임에서 받은 누적 피해 25 이상으로 최종 5위 이내' },
+  { id: 'dark_fumbler',       name: '어둠 속의 삽질',      hidden: false, desc: '손전등 없이 밤에 탐색 시도 5회 이상' },
+  { id: 'chatterbox_50',      name: '수다쟁이',            hidden: false, desc: '한 게임에서 대화 50회 이상' },
+  { id: 'sealed_right_arm',   name: '봉인된 오른팔',       hidden: false, desc: '부상 또는 출혈 상태에서 상대를 직접 처치' },
+  { id: 'final_opponent',     name: '마지막 상대',         hidden: false, desc: '최후의 2인 결투에서 패배(최종 2위)' },
+  { id: 'tourist_12',         name: '관광객',              hidden: false, desc: '한 게임에서 서로 다른 구역 12곳 이상 방문' },
+  { id: 'weapon_collector',   name: '무기 수집가',         hidden: false, desc: '한 게임에서 서로 다른 무기 6종 이상 획득' },
+  { id: 'treasure_hunter_4',  name: '보물 사냥꾼',         hidden: false, desc: '한 게임에서 ★ 희귀 아이템 4개 이상 발견' },
+  { id: 'trap_artisan',       name: '덫 장인',             hidden: false, desc: '한 게임에서 지뢰 3개 이상 매설' },
+  { id: 'old_boot',           name: '낡은 장화',           hidden: false, desc: '낚시로 낡은 장화를 건져 올림' },
+  { id: 'first_mover_4',      name: '선제공격자',          hidden: false, desc: '한 게임에서 먼저 싸움을 건 횟수 4회 이상' },
+  { id: 'pacifist_top5',      name: '평화주의자',          hidden: false, desc: '처치 0명 · 선제공격 0회로 최종 5위 이내 진입' },
+  { id: 'shadow_top8',        name: '그림자',              hidden: false, desc: '교전 1회 이하로 최종 8위 이내 진입' },
+  { id: 'lone_top5',          name: '독고다이',            hidden: false, desc: '동료 영입 없이 최종 5위 이내 진입' },
+  { id: 'feed_the_enemy',     name: '원수에게 밥을',       hidden: false, desc: '나를 공격했던 상대에게 음식을 선물' },
+  { id: 'negotiator_8',       name: '협상가',              hidden: false, desc: '설득 2회 이상 성공 또는 교류 10회 이상 달성' },
+  { id: 'philanthropist_8',   name: '자선가',              hidden: false, desc: '한 게임에서 물건 선물·건네주기 8회 이상' },
+  { id: 'shared_meal_3',      name: '따뜻한 식탁',         hidden: false, desc: '동료·연인과 음식 나눠먹기 3회 이상 수행' },
+  { id: 'npc_shizuka_duel',   name: '정면승부',            hidden: false, desc: '검도부 미나모토 시즈카를 직접 처치' },
+  { id: 'npc_hinata_chef',    name: '지는 놈은 밥도 없다', hidden: false, desc: '요리부 타치바나 히나타를 직접 처치' },
+  { id: 'npc_riko_bond',      name: '보건실 단골',         hidden: false, desc: '보건부 아마미야 리코와 호감도 ♥5 달성' },
+  { id: 'npc_yuki_race',      name: '트랙 위의 승부',      hidden: false, desc: '육상부 키지마 유키를 직접 처치' },
+  { id: 'npc_ren_archer',     name: '과녁 너머의 승부',    hidden: false, desc: '궁도부 쿠로사와 렌을 직접 처치' },
+  { id: 'npc_soma_stage',     name: '주연 교체',           hidden: false, desc: '연극부 카미야 소마를 직접 처치' },
+  { id: 'npc_mio_encore',     name: '박수 없는 퇴장',      hidden: false, desc: '음악부 사쿠라바 미오를 직접 처치' },
+  { id: 'npc_akari_stars',    name: '별빛의 수호자',       hidden: false, desc: '천문부 호시노 아카리와 호감도 ♥5 달성' },
+  { id: 'cum_death_30',       name: '불굴의 실험체',       hidden: false, desc: '누적 사망 30회 달성' },
+  { id: 'cum_play_200',       name: '영원한 수험생',       hidden: false, desc: '누적 시뮬레이션 200회 이상 참여' },
+  { id: 'cum_kill_50',        name: '피의 기록',           hidden: false, desc: '누적 처치 50명 달성' },
+  { id: 'cum_kill_200',       name: '섬의 사신',           hidden: false, desc: '누적 처치 200명 달성' },
+  // 히든 칭호 (43종 — 미획득 시 조건 ????)
+  { id: 'infection_vaccine_win', name: '★ 백신의 구원자',  hidden: true,  desc: '감염식 모드에서 백신 완성 및 구조 헬기 탈출 승리' },
+  { id: 'infection_mvp',      name: '★ 역병의 종결자',     hidden: true,  desc: '감염식 모드에서 최다 토벌·사냥 또는 직접 백신 호출로 1위(MVP) 달성' },
+  { id: 'vaccine_maker',      name: '★ 백신 연구원',       hidden: true,  desc: '감염식 모드에서 백신 제조(70%) 성공' },
+  { id: 'pain_is_youth',      name: '★ 아프니까 청춘이다', hidden: true,  desc: '한 게임에서 상태이상 4회 이상 걸리고도 최종 우승 달성' },
+  { id: 'miracle_recovery',   name: '★ 기사회생',          hidden: true,  desc: '굶주림 상태로 6시간 이상 버틴 뒤 최종 우승 달성' },
+  { id: 'dark_judge',         name: '★ 칠흑의 심판자',     hidden: true,  desc: '밤 시간대에만 3명 이상 처치하고 최종 우승 달성' },
+  { id: 'smoke_master',       name: '★ 연막의 달인',       hidden: true,  desc: '★ 연막탄을 2회 이상 사용해 전투 도주' },
+  { id: 'white_angel',        name: '★ 白衣天使',          hidden: true,  desc: '한 게임에서 동료·연인을 치료 또는 돌봄 6회 이상' },
+  { id: 'former_ally_kill',   name: '★ 등을 맡겼던 적',    hidden: true,  desc: '동맹·연인이었던 상대와 결투해 직접 처치' },
+  { id: 'betrayer_end',       name: '★ 배신자의 최후',     hidden: true,  desc: '일방 파기 아이템 사용 후 사망으로 실험 종료' },
+  { id: 'escape_together',    name: '★ 결승선은 둘이서',   hidden: true,  desc: '연인·동료와 함께 비밀 탈출 성공' },
+  { id: 'cum_death_108',      name: '★ 輪廻',              hidden: true,  desc: '누적 사망 108회 달성' },
+  { id: 'cum_play_300',       name: '★ 地縛',              hidden: true,  desc: '누적 시뮬레이션 300회 이상 참여' },
+  { id: 'cum_kill_500',       name: '★ 千人斬',            hidden: true,  desc: '누적 처치 500명 달성' },
+  { id: 'cum_win_100',        name: '★ 天下無雙',          hidden: true,  desc: '누적 1위 우승 100회 달성' },
+  { id: 'cum_bare_30',        name: '★ 徒手空拳',          hidden: true,  desc: '누적 맨손 처치 30명 달성' },
+  { id: 'title_collector_50', name: '★ 칭호 수집가',       hidden: true,  desc: '칭호 50종 이상 해금 달성' },
+  { id: 'escape_boat',        name: '★ 안개 너머의 항해',  hidden: true,  desc: '선착장에서 구명정 가동 탈출 성공' },
+  { id: 'escape_hack',        name: '★ 규칙 파괴자',       hidden: true,  desc: '등대 송신탑 목걸이 제어 해킹 탈출 성공' },
+  { id: 'escape_flare',       name: '★ 붉은 신호탄',       hidden: true,  desc: '3일차 이후 절벽/등대에서 헬기 구조 신호 탈출 성공' },
+  { id: 'hp1_miracle',        name: '★ 실낱같은 숨결',     hidden: true,  desc: `HP가 정확히 1/${MAX_HP}인 상태로 최종 우승 달성` },
+  { id: 'perfect_hp_win',     name: '★ 무결점의 생존',     hidden: true,  desc: `HP ${MAX_HP}/${MAX_HP} 풀체력 상태로 최종 우승 달성` },
+  { id: 'phoenix_win',        name: '★ 불사조',            hidden: true,  desc: `HP 3 이하의 위기를 넘기고 풀체력(${MAX_HP}/${MAX_HP})으로 회복해 우승` },
+  { id: 'bloodless_hand',     name: '★ 깨끗한 손',         hidden: true,  desc: '단 한 명도 직접 처치하지 않고(0킬) 최종 우승 달성' },
+  { id: 'untouchable_zero',   name: '★ 무혈입성',          hidden: true,  desc: '교전 0회 · 0킬로 최종 우승 달성' },
+  { id: 'barehand_miracle',   name: '★ 맨손의 기적',       hidden: true,  desc: '무기로 한 번도 공격하지 않고(맨손) 최종 우승 달성' },
+  { id: 'cliff_gambler',      name: '★ 벼랑 끝의 도박사',  hidden: true,  desc: '전투 도주 3회 이상 성공한 뒤 최종 우승 달성' },
+  { id: 'hell_returner',      name: '★ 지옥에서 돌아온 자', hidden: true, desc: '상태이상 2종 이상 동시 보유 상태로 최종 우승 달성' },
+  { id: 'no_sleep_win',       name: '★ 잠들지 않는 눈',    hidden: true,  desc: '단 한 번도 잠들지 않고 끝까지 살아남아 최종 우승' },
+  { id: 'darkness_endured',   name: '★ 어둠을 견딘 자',    hidden: true,  desc: '손전등 없이 1일차 밤을 넘겨 2일차 아침까지 생존' },
+  { id: 'last_meal',          name: '★ 만찬의 생존자',     hidden: true,  desc: '허기 90 이상을 유지한 상태로 최종 우승 달성' },
+  { id: 'starving_victor',    name: '★ 굶주린 승리자',     hidden: true,  desc: '허기 15 이하의 극한 굶주림 상태로 최종 우승 달성' },
+  { id: 'flawless_quarantine', name: '★ 무결점 방역',      hidden: true,  desc: '감염식 생존자로 단 한 번도 물리지 않고 우승 달성' },
+  { id: 'hundredth_miracle',  name: '★ 백 번째 기적',      hidden: true,  desc: '누적 100회 참여 이상 달성 후 1위 우승' },
+  { id: 'betrayer_crown',     name: '★ 피 묻은 반지',      hidden: true,  desc: '일방 파기 아이템 사용 후 최종 우승 또는 고독사 처형' },
+  { id: 'heartbreaker',       name: '★ 엇갈린 맹세',       hidden: true,  desc: '연인식에서 초기 연인과 헤어진 뒤 새 연인과 최후의 연인 공동 우승' },
+  { id: 'solo_lover_end',     name: '★ 홀로 남은 신부',    hidden: true,  desc: '연인식에서 연인을 잃고 고독사 처형으로 실험 종료' },
+  { id: 'falling_stars',      name: '★ 함께 지는 별',      hidden: true,  desc: '연인식 동반 자결(비익련리) 엔딩 도달' },
+  { id: 'self_end',           name: '★ 스스로 내린 막',    hidden: true,  desc: '자결을 선택해 실험 종료' },
+  { id: 'tragic_first',       name: '★ 첫 번째 희생양',    hidden: true,  desc: '32위(최초 탈락자)로 실험 종료' },
+  { id: 'zone_ash',           name: '★ 금지구역의 재',     hidden: true,  desc: '폐쇄 구역 폭발로 사망' },
+  { id: 'watch_your_step',    name: '★ 발밑을 조심해',     hidden: true,  desc: '지뢰 폭발로 사망' },
+  { id: 'hungry_ghost',       name: '★ 배고픈 영혼',       hidden: true,  desc: '아사(굶주림)로 사망' }
 ];
 
 const NPC_ROSTER = [
@@ -1174,6 +1319,8 @@ function cleanupAllInGameBackgroundTasks() {
   if (storyWaitTimeout) { clearTimeout(storyWaitTimeout); storyWaitTimeout = null; }
   if (networkSyncWatchdog) { clearInterval(networkSyncWatchdog); networkSyncWatchdog = null; }
   if (pendingGroupMoveRetryTimer) { clearInterval(pendingGroupMoveRetryTimer); pendingGroupMoveRetryTimer = null; }
+  if (typeof _rtUiRedrawTimer !== 'undefined' && _rtUiRedrawTimer) { clearTimeout(_rtUiRedrawTimer); _rtUiRedrawTimer = null; }
+  if (typeof _rtPlayersFetchTimer !== 'undefined' && _rtPlayersFetchTimer) { clearTimeout(_rtPlayersFetchTimer); _rtPlayersFetchTimer = null; }
   stopBattleTurnTimer();
   if (activeGameMainChan) { try { sb.removeChannel(activeGameMainChan); } catch (e) {} activeGameMainChan = null; }
   if (play.chan) { try { sb.removeChannel(play.chan); } catch (e) {} play.chan = null; }
@@ -1797,19 +1944,30 @@ function openPickerView() {
 function getPickedChar() { return charList.find(c => c.id === pickedCharId) || null; }
 
 function parseCharMeta(c) {
-  const empty = { ranks: [], titles: [], equipped: null };
+  const emptyCounts = { top3: 0, top5: 0, adultWins: 0, loverWins: 0, deaths: 0, totalKills: 0, bareKills: 0 };
+  const empty = { ranks: [], titles: [], equipped: null, counts: { ...emptyCounts } };
   if (!c || !c.title) return empty;
   try {
     const parsed = JSON.parse(c.title);
     if (Array.isArray(parsed)) {
-      return { ranks: parsed.map(Number).filter(n => n >= 1 && n <= 32), titles: [], equipped: null };
+      return { ranks: parsed.map(Number).filter(n => n >= 1 && n <= 32), titles: [], equipped: null, counts: { ...emptyCounts } };
     }
     if (parsed && typeof parsed === 'object') {
       const ranks = Array.isArray(parsed.ranks) ? parsed.ranks.map(Number).filter(n => n >= 1 && n <= 32) : [];
       const validIds = new Set(TITLE_CATALOG.map(t => t.id));
       const titles = Array.isArray(parsed.titles) ? [...new Set(parsed.titles.filter(id => validIds.has(id)))] : [];
       const equipped = (parsed.equipped && titles.includes(parsed.equipped)) ? parsed.equipped : null;
-      return { ranks, titles, equipped };
+      const rawC = parsed.counts && typeof parsed.counts === 'object' ? parsed.counts : {};
+      const counts = {
+        top3: Math.max(0, Number(rawC.top3 || 0)),
+        top5: Math.max(0, Number(rawC.top5 || 0)),
+        adultWins: Math.max(0, Number(rawC.adultWins || 0)),
+        loverWins: Math.max(0, Number(rawC.loverWins || 0)),
+        deaths: Math.max(0, Number(rawC.deaths || 0)),
+        totalKills: Math.max(0, Number(rawC.totalKills || 0)),
+        bareKills: Math.max(0, Number(rawC.bareKills || 0))
+      };
+      return { ranks, titles, equipped, counts };
     }
   } catch (e) {}
   return empty;
@@ -1819,8 +1977,54 @@ function serializeCharMeta(meta) {
   return JSON.stringify({
     ranks: (meta.ranks || []).slice(0, 15),
     titles: [...new Set(meta.titles || [])],
-    equipped: meta.equipped || null
+    equipped: meta.equipped || null,
+    counts: meta.counts || { top3: 0, top5: 0, adultWins: 0, loverWins: 0, deaths: 0, totalKills: 0, bareKills: 0 }
   });
+}
+
+// 칭호 획득 알림 팝업 큐 (비차단 토스트 · DB 쓰기 0회)
+let _titleToastQueue = [];
+let _titleToastShowing = false;
+function _drainTitleToastQueue() {
+  if (_titleToastShowing || !_titleToastQueue.length || typeof document === 'undefined') return;
+  _titleToastShowing = true;
+  const t = _titleToastQueue.shift();
+  const el = document.createElement('div');
+  el.className = 'title-unlock-toast';
+  const kindLbl = t.hidden ? '★ 히든 칭호 획득' : '■ 칭호 획득';
+  el.innerHTML = `
+    <div class="tut-head">${kindLbl}</div>
+    <div class="tut-name">[${esc(t.name)}]</div>
+    <div class="tut-desc">${esc(t.desc || '')}</div>`;
+  document.body.appendChild(el);
+  try { if (typeof sfx !== 'undefined' && sfx.titleUnlock) sfx.titleUnlock(Boolean(t.hidden)); } catch (e) {}
+  setTimeout(() => el.classList.add('show'), 25);
+  setTimeout(() => {
+    el.classList.remove('show');
+    setTimeout(() => {
+      try { el.remove(); } catch (e) {}
+      _titleToastShowing = false;
+      _drainTitleToastQueue();
+    }, 260);
+  }, 2800);
+}
+function queueTitleUnlockToasts(titleObjs) {
+  if (!Array.isArray(titleObjs) || !titleObjs.length) return;
+  titleObjs.forEach(t => { if (t && t.name) _titleToastQueue.push(t); });
+  _drainTitleToastQueue();
+}
+function triggerMidMatchTitleToast(titleId) {
+  if (!titleId || play.gameMode === 'infection') return;
+  const c = getPickedChar();
+  if (!c) return;
+  const owned = new Set(parseCharMeta(c).titles || []);
+  play.toastedTitleIds = play.toastedTitleIds || [];
+  if (owned.has(titleId) || play.toastedTitleIds.includes(titleId)) return;
+  const obj = TITLE_CATALOG.find(t => t.id === titleId);
+  if (!obj) return;
+  play.toastedTitleIds.push(titleId);
+  queueTitleUnlockToasts([obj]);
+  appendGameLog(`[${fmtClock()}] 【칭호 획득】 [${obj.name}] — ${obj.desc}`, true);
 }
 
 function parseCharRankHistory(c) {
@@ -1879,10 +2083,12 @@ function openTitleCatalogModal(filterMode = 'all') {
   const ownedSet = new Set(meta.titles || []);
   const totalCnt = TITLE_CATALOG.length;
   const ownedCnt = ownedSet.size;
+  const unownedCnt = Math.max(0, totalCnt - ownedCnt);
   const hiddenCnt = TITLE_CATALOG.filter(t => t.hidden).length;
 
   const filtered = TITLE_CATALOG.filter(t => {
     if (filterMode === 'owned') return ownedSet.has(t.id);
+    if (filterMode === 'unowned') return !ownedSet.has(t.id);
     if (filterMode === 'hidden') return t.hidden;
     return true;
   });
@@ -1921,10 +2127,11 @@ function openTitleCatalogModal(filterMode = 'all') {
       <span>■ 칭호 도감 & 대표 칭호 선택 (${ownedCnt} / ${totalCnt})</span>
       <button type="button" class="ref-mini-btn" onclick="closeCenterModal()">닫기</button>
     </div>
-    <div style="display:flex; gap:5px; margin-bottom:8px;">
-      <button type="button" class="ref-mini-btn" style="flex:1; padding:5px; ${tabStyle('all')}" onclick="openTitleCatalogModal('all')">전체 (${totalCnt})</button>
-      <button type="button" class="ref-mini-btn" style="flex:1; padding:5px; ${tabStyle('owned')}" onclick="openTitleCatalogModal('owned')">보유 중 (${ownedCnt})</button>
-      <button type="button" class="ref-mini-btn" style="flex:1; padding:5px; ${tabStyle('hidden')}" onclick="openTitleCatalogModal('hidden')">히든 (${hiddenCnt})</button>
+    <div style="display:flex; gap:4px; margin-bottom:8px;">
+      <button type="button" class="ref-mini-btn" style="flex:1; padding:5px 2px; font-size:11px; ${tabStyle('all')}" onclick="openTitleCatalogModal('all')">전체 (${totalCnt})</button>
+      <button type="button" class="ref-mini-btn" style="flex:1; padding:5px 2px; font-size:11px; ${tabStyle('owned')}" onclick="openTitleCatalogModal('owned')">보유 (${ownedCnt})</button>
+      <button type="button" class="ref-mini-btn" style="flex:1; padding:5px 2px; font-size:11px; ${tabStyle('unowned')}" onclick="openTitleCatalogModal('unowned')">미보유 (${unownedCnt})</button>
+      <button type="button" class="ref-mini-btn" style="flex:1; padding:5px 2px; font-size:11px; ${tabStyle('hidden')}" onclick="openTitleCatalogModal('hidden')">히든 (${hiddenCnt})</button>
     </div>
     <div style="display:flex; flex-direction:column; gap:5px; max-height:310px; overflow-y:auto; margin-bottom:8px; padding-right:2px;">
       ${rowsHtml}
@@ -2812,6 +3019,7 @@ function addMyCondition(cond) {
   if (!play.me.conditions.includes(cond)) {
     play.me.conditions.push(cond);
     play.me.condition = formatConditionsText(play.me.conditions);
+    play.statusInflictedCount = (play.statusInflictedCount || 0) + 1;
     return true;
   }
   return false;
@@ -3078,6 +3286,7 @@ function consumeEquippedWeaponDurability(c) {
   const prevName = w.name;
 
   if (w.dura <= 0) {
+    play.weaponBrokeCount = (play.weaponBrokeCount || 0) + 1;
     if (eqIdx >= 0) play.me.bag.splice(eqIdx, 1);
     const sBon = getStrBonus(c?.str || 1);
     play.me.weapon = { name: '맨손', baseAtk: 1, atk: 1 + sBon, kind: '근접', statusEffect: null, statusChance: 0, dura: null, maxDura: null, uid: null };
@@ -3295,6 +3504,13 @@ async function postRefChat() {
   inp.value = '';
   const z = String(play.me.zone || '').trim();
   const msgType = play.me.alive ? 'normal' : 'ghost';
+  if (play.me.alive) {
+    play.chatTalkCount = (play.chatTalkCount || 0) + 1;
+    if (play.chatTalkCount >= 50) triggerMidMatchTitleToast('chatterbox_50');
+  } else {
+    play.ghostChatCount = (play.ghostChatCount || 0) + 1;
+    if (play.ghostChatCount >= 20) triggerMidMatchTitleToast('chatty_ghost');
+  }
   const zObj = ISLAND_ZONES.find(x => x.id === z);
 
   fullSessionChatLog.push({
@@ -3458,6 +3674,7 @@ async function giveSelectedItemToAlly(allyName, bagIdx) {
     }
   }
   play.me.bag.splice(bagIdx, 1);
+  play.giftGiveCount = (play.giftGiveCount || 0) + 1;
   unequipWeaponIfRemoved(it);
   closeCenterModal();
 
@@ -3751,6 +3968,8 @@ async function doAllyAction(kind) {
 async function confirmShareFoodWithAlly(allyName, bagIdx, mode = null) {
   const f = play.me.bag[bagIdx];
   if (!f || f.type !== 'food') return closeCenterModal();
+  play.sharedMealCount = (play.sharedMealCount || 0) + 1;
+  if (play.sharedMealCount >= 3) triggerMidMatchTitleToast('shared_meal_3');
   play.me.bag.splice(bagIdx, 1);
   closeCenterModal();
 
@@ -3950,6 +4169,11 @@ async function giveItemToNearNpc(npcName, bagIdx) {
     }
   }
   play.me.bag.splice(bagIdx, 1);
+  play.giftGiveCount = (play.giftGiveCount || 0) + 1;
+  if (it.type === 'food' && Array.isArray(play.attackedByNames) && play.attackedByNames.includes(npcName)) {
+    play.fedEnemy = true;
+    triggerMidMatchTitleToast('feed_the_enemy');
+  }
   unequipWeaponIfRemoved(it);
   closeCenterModal();
 
@@ -4104,6 +4328,8 @@ async function talkNearNpc(npcName) {
   if (isSleepingNow || isHumanPlayerName(npcName)) return;
   lastPeacefulInteractTs = Date.now();
   lastPeacefulTarget = npcName;
+  play.chatTalkCount = (play.chatTalkCount || 0) + 1;
+  if (play.chatTalkCount >= 50) triggerMidMatchTitleToast('chatterbox_50');
 
   const now = Date.now();
   const until = npcTalkCooldownMap[npcName] || 0;
@@ -5433,6 +5659,13 @@ async function startBattleModal(targetId, opts = {}) {
   const isPvp = !target.is_npc;
   const npc = NPC_ROSTER.find(n => n.name === target.name);
   if (opts.joinedLate) modalState.joinedLateMe = true;
+  if (!opts.ambush && !opts.joinedLate && !opts.skipMultiInit) {
+    play.firstStrikeCount = (play.firstStrikeCount || 0) + 1;
+    if (play.firstStrikeCount >= 4) triggerMidMatchTitleToast('first_mover_4');
+  } else if (opts.ambush) {
+    play.attackedByNames = play.attackedByNames || [];
+    if (!play.attackedByNames.includes(target.name)) play.attackedByNames.push(target.name);
+  }
 
   // 멀티플레이: Supabase 서버 RPC(rpc_start_battle)로 단일 권한 전투 생성
   if (!play.isSolo && play.code && !opts.skipMultiInit && play.pid) {
@@ -6093,6 +6326,22 @@ async function mBattleCmd(cmd) {
       play.killCount = (play.killCount || 0) + 1;
       if (Math.floor((play.minutes % 1440) / 60) < 6 || Math.floor((play.minutes % 1440) / 60) >= 18) play.nightKillCount = (play.nightKillCount || 0) + 1;
       if (wObj?.kind === '원거리') play.rangedKillCount = (play.rangedKillCount || 0) + 1;
+      if (wObj?.statusEffect) play.statusKillCount = (play.statusKillCount || 0) + 1;
+      if (play.me.hp < play.me.maxHp) play.counterKillCount = (play.counterKillCount || 0) + 1;
+      if (modalState.ambush || modalState.fromProvoke) play.ambushWin = true;
+      if (!wObj || wObj.name === '맨손') play.bareKillCount = (play.bareKillCount || 0) + 1;
+      if (hasAnyCondition(['부상', '출혈'])) {
+        play.sealedArmKill = true;
+        triggerMidMatchTitleToast('sealed_right_arm');
+      }
+      play.killedNames = play.killedNames || [];
+      if (modalState.enemyName && !play.killedNames.includes(modalState.enemyName)) {
+        play.killedNames.push(modalState.enemyName);
+        if ((play.formerAllyNames || []).includes(modalState.enemyName)) {
+          play.killedFormerAlly = true;
+          triggerMidMatchTitleToast('former_ally_kill');
+        }
+      }
       const killerName = c?.name || '실험체';
       const remCnt = Math.max(1, play.players.filter(p => p.alive).length);
       const killNews = `[속보] ${modalState.enemyName}이(가) ${killerName}에게 살해당했습니다. (생존 ${remCnt}명)`;
@@ -6126,6 +6375,7 @@ async function mBattleCmd(cmd) {
   } else if (cmd === 'persuade') {
     const perP = getBattlePersuadeProb(c, modalState.enemyName, false);
     if (Math.random() < perP) {
+      play.persuadeSuccessCount = (play.persuadeSuccessCount || 0) + 1;
       gainAffinityPoints(modalState.enemyName, 6);
       appendModalBattleLog(`설득 성공! 교전을 멈췄다.`);
       await new Promise(r => setTimeout(r, 420));
@@ -6293,6 +6543,8 @@ async function confirmUseBattleItem(bagIdx) {
       play.me.bag.splice(bagIdx, 1);
     }
     play.itemUseCount = (play.itemUseCount || 0) + 1;
+    play.smokeUseCount = (play.smokeUseCount || 0) + 1;
+    if (play.smokeUseCount >= 2) triggerMidMatchTitleToast('smoke_master');
     sfx.flee();
     appendModalBattleLog(`'${smName}'을(를) 터뜨려 즉시 도주했다!`);
     await new Promise(r => setTimeout(r, 380));
@@ -6833,8 +7085,51 @@ function startGameLoops() {
         }
       }
 
-      if (play.me.alive && play.day >= 3 && curPhase === 'day') {
-        play.reachedDay3Dawn = true;
+      if (play.me.alive) {
+        if (play.me.hp <= 3) play.hitLowHp3 = true;
+        if (typeof play._prevHpForDmg === 'number' && play.me.hp < play._prevHpForDmg) {
+          play.totalDamageTaken = (play.totalDamageTaken || 0) + (play._prevHpForDmg - play.me.hp);
+        }
+        play._prevHpForDmg = play.me.hp;
+        if (play.me.zone) {
+          play.visitedZones = play.visitedZones || [];
+          if (!play.visitedZones.includes(play.me.zone)) {
+            play.visitedZones.push(play.me.zone);
+            if (play.visitedZones.length >= 12) triggerMidMatchTitleToast('tourist_12');
+          }
+        }
+        play.formerAllyNames = play.formerAllyNames || [];
+        (play.me.allies || []).forEach(nm => { if (!play.formerAllyNames.includes(nm)) play.formerAllyNames.push(nm); });
+        play._seenItemUids = play._seenItemUids || {};
+        play.uniqueWeaponsObtained = play.uniqueWeaponsObtained || [];
+        (play.me.bag || []).forEach(it => {
+          if (!it) return;
+          const k = it.uid || `${it.name}_${it.type}`;
+          if (!play._seenItemUids[k]) {
+            play._seenItemUids[k] = true;
+            if (it.type === 'weapon' && !play.uniqueWeaponsObtained.includes(it.name)) {
+              play.uniqueWeaponsObtained.push(it.name);
+              if (play.uniqueWeaponsObtained.length >= 6) triggerMidMatchTitleToast('weapon_collector');
+            }
+            if (it.rare || (it.name && it.name.startsWith('★'))) {
+              play.rareFoundCount = (play.rareFoundCount || 0) + 1;
+              if (play.rareFoundCount >= 4) triggerMidMatchTitleToast('treasure_hunter_4');
+            }
+          }
+        });
+        if (isSleepingNow) {
+          play.totalSleepMinutesAll = (play.totalSleepMinutesAll || 0) + minDelta;
+          if (play.totalSleepMinutesAll >= 720) triggerMidMatchTitleToast('sleepyhead');
+        }
+        if (hasAnyCondition(['굶주림'])) {
+          play.starvingMinutesAll = (play.starvingMinutesAll || 0) + minDelta;
+        }
+        if (play.day === 1 && curPhase === 'night' && (play.me.bag || []).some(i => i?.name === '손전등')) {
+          play.hadFlashlightInNight1 = true;
+        }
+        if (play.day >= 2 && curPhase === 'day') play.reachedDay2Dawn = true;
+        if (play.day >= 3 && curPhase === 'day') play.reachedDay3Dawn = true;
+        if (play.day >= 4 && curPhase === 'day') play.reachedDay4Dawn = true;
       }
       if (play.me.alive && (play.day >= 3 || (play.day === 2 && curPhase === 'night')) && (play.me.allies || []).length > 0) {
         play.reachedDay2NightWithAlly = true;
@@ -7094,13 +7389,13 @@ function startGameLoops() {
             ? adjSafe[Math.floor(Math.random() * adjSafe.length)]
             : safe[Math.floor(Math.random() * safe.length)].id;
           fleeingNpc.zone = dest;
-          await sb.from('room_players').update({ zone: dest }).eq('id', fleeingNpc.id);
+          if (!play.isSolo) await sb.from('room_players').update({ zone: dest }).eq('id', fleeingNpc.id);
           const fleeingPairName = getNpcAllyPairName(fleeingNpc.name);
           if (fleeingPairName) {
             const pairRow = aliveNpcs.find(p => p.name === fleeingPairName && !isAnyHumanAlly(p.name) && !inBattlePlayersSet.has(p.name));
             if (pairRow) {
               pairRow.zone = dest;
-              await sb.from('room_players').update({ zone: dest }).eq('id', pairRow.id);
+              if (!play.isSolo) await sb.from('room_players').update({ zone: dest }).eq('id', pairRow.id);
             }
           }
         }
@@ -7119,7 +7414,7 @@ function startGameLoops() {
               dest = activeSupplyDrop.zone;
             }
             npc.zone = dest;
-            await sb.from('room_players').update({ zone: dest }).eq('id', npc.id);
+            if (!play.isSolo) await sb.from('room_players').update({ zone: dest }).eq('id', npc.id);
 
             // 이동한 NPC가 매설된 지뢰를 밟는지 체크 (솔로·멀티 모두 동작!)
             if (!play.isSolo && play.code) {
@@ -7356,9 +7651,11 @@ function startGameLoops() {
     }
   }, 1000);
 
-  networkSyncWatchdog = setInterval(async () => {
-    await reconcileRoomStateFromServer();
-  }, 12000);
+  if (!play.isSolo) {
+    networkSyncWatchdog = setInterval(async () => {
+      await reconcileRoomStateFromServer();
+    }, 25000);
+  }
 }
 
 async function triggerZoneClosure() {
@@ -7847,6 +8144,10 @@ async function startMoveToZone(nearest, skipGroupCheck = false, overrideSecs = n
   play.actionKind = 'move';
   play.actionTargetZone = nearest.id;
   play.actionSec = secs;
+  if ((play.me.bag || []).length >= (play.me.maxBag || 8)) {
+    play.fullBagMoveCount = (play.fullBagMoveCount || 0) + 1;
+    if (play.fullBagMoveCount >= 15) triggerMidMatchTitleToast('pack_mule');
+  }
   await broadcastMyStateSync();
   await appendGameLog(`[${fmtClock()}] ${nearest.name}(으)로 이동을 시작했다. (${paceNote}${secs}초 소요)`);
   refreshGameUI();
@@ -8088,6 +8389,8 @@ async function actRefSearch() {
   const hasFlashlight = play.me.bag.some(it => it.name === '손전등');
 
   if (isNightNow && !hasFlashlight) {
+    play.darkFumbleCount = (play.darkFumbleCount || 0) + 1;
+    if (play.darkFumbleCount >= 5) triggerMidMatchTitleToast('dark_fumbler');
     await appendGameLog(`[${fmtClock()}] 너무 어둡다. 손전등 없이는 밤에 탐색할 수 없다.`, true);
     return;
   }
@@ -8215,6 +8518,10 @@ async function useBagItem(idx) {
   }
 
   if (it.type === 'heal') {
+    if (play.me.hp >= play.me.maxHp) {
+      play.wastefulHealCount = (play.wastefulHealCount || 0) + 1;
+      if (play.wastefulHealCount >= 4) triggerMidMatchTitleToast('wasteful_healer');
+    }
     const bonus = (c && c.club === '보건부') ? 2 : 0;
     const healDelta = (it.val || 3) + bonus;
     if (!play.isSolo && play.pid) {
@@ -8231,6 +8538,10 @@ async function useBagItem(idx) {
     play.me.bag.splice(idx, 1);
     play.itemUseCount = (play.itemUseCount || 0) + 1;
   } else if (it.type === 'food') {
+    if (play.me.hunger >= 100) {
+      play.fullBellyEatCount = (play.fullBellyEatCount || 0) + 1;
+      if (play.fullBellyEatCount >= 5) triggerMidMatchTitleToast('full_belly_pig');
+    }
     const bonus = (c && c.club === '요리부') ? 12 : 0;
     play.me.hunger = Math.min(100, play.me.hunger + (it.val || 20) + bonus);
     if (it.hpVal) {
@@ -8301,6 +8612,8 @@ async function useBagItem(idx) {
     const dmgVal = it.dmg || 3;
     play.me.bag.splice(idx, 1);
     play.itemUseCount = (play.itemUseCount || 0) + 1;
+    play.minePlantCount = (play.minePlantCount || 0) + 1;
+    if (play.minePlantCount >= 3) triggerMidMatchTitleToast('trap_artisan');
     if (!play.isSolo && play.code) {
       await callServerRpc('rpc_plant_mine', {
         p_room_code: play.code,
@@ -8342,6 +8655,8 @@ async function useBagItem(idx) {
         await appendGameLog(`[${fmtClock()}] 【낚시】 '${roll.item}'을(를) 낚았지만 가방이 가득 차 놓아주었다.`, true);
       }
     } else {
+      play.fishedOldBoot = true;
+      triggerMidMatchTitleToast('old_boot');
       await appendGameLog(`[${fmtClock()}] 【낚시】 ${roll.msg} (남은 내구 ${Math.max(0, it.uses)}회)`, true);
     }
     if (it.uses <= 0) {
@@ -8487,12 +8802,13 @@ async function checkMultiSpectatorEnd(lastCause = '생존 종료') {
   }
 }
 
-function evaluateUnlockedTitleIds(rankNum, isWin, finalCause, nextPlays, nextWins) {
+function evaluateUnlockedTitleIds(rankNum, isWin, finalCause, nextPlays, nextWins, nextCounts = {}) {
   const earned = [];
   const cause = String(finalCause || play.deathReason || '');
   const kills = play.killCount || 0;
   const combats = play.combatCount || 0;
   const searches = play.searchCount || 0;
+  const itemGains = play.itemGainCount || 0;
   const itemUses = play.itemUseCount || 0;
   const moves = play.moveCount || 0;
   const socials = play.socialCount || 0;
@@ -8503,63 +8819,183 @@ function evaluateUnlockedTitleIds(rankNum, isWin, finalCause, nextPlays, nextWin
   const hungerNow = Number(play.me.hunger ?? 100);
   const activeConds = (play.me.conditions || []).filter(cn => cn && cn !== '양호');
   const maxAffHearts = Math.max(0, ...Object.values(affinityMap || {}).map(Number));
+  const curHour = Math.floor((play.minutes % 1440) / 60);
+  const infState = (typeof infectionState !== 'undefined' && infectionState) ? infectionState : null;
+  const isInfSurvWin = isWin && play.gameMode === 'infection' && (!infState || infState.myRole !== 'infected') && !cause.includes('장악 승리');
 
-  // 공개 칭호 판정
+  // 감염식 모드: 감염식 전용 칭호만 판정 (성인식/연인식 일반 업적과 분리)
+  if (play.gameMode === 'infection') {
+    if (isWin && cause.includes('백신')) earned.push('infection_vaccine_win');
+    if (isWin && (cause.includes('구조선') || cause.includes('소탕'))) earned.push('infection_dawn_win');
+    if (isWin && cause.includes('장악 승리')) earned.push('infection_apex');
+    if (isWin && rankNum === 1) earned.push('infection_mvp');
+    if (play.vaccineCrafted) earned.push('vaccine_maker');
+    if (play.dnaScanned) earned.push('dna_detective');
+    if ((play.barricadeBuildCount || 0) >= 3) earned.push('fortress_builder');
+    if (infState && (infState.infectedKillCount || 0) >= 3) earned.push('midnight_hunter');
+    if (isInfSurvWin && !play.bittenInInfection) earned.push('flawless_quarantine');
+    return [...new Set(earned)];
+  }
+
+  // 1) 모드 우승 & 상위권
   if (isWin && play.gameMode === 'adult' && !play.escapeRouteWon) earned.push('first_survivor');
   if (isWin && play.gameMode === 'lover' && !play.escapeRouteWon) earned.push('lover_pair_win');
-  if (isWin && play.gameMode === 'infection' && cause.includes('백신')) earned.push('infection_vaccine_win');
   if (isWin && allies === 0 && (play.me.allies || []).length === 0) earned.push('lone_wolf');
   if (rankNum <= 3) earned.push('top_three');
-  if (play.reachedDay3Dawn || (play.day >= 3 && Math.floor((play.minutes % 1440) / 60) >= 6)) earned.push('dawn_watcher');
+  if (play.escapeRouteWon === 'boat') earned.push('escape_boat');
+  if (play.escapeRouteWon === 'hack') earned.push('escape_hack');
+  if (play.escapeRouteWon === 'flare') earned.push('escape_flare');
+  if ((nextCounts.adultWins || 0) >= 3) earned.push('adult_win_3');
+  if ((nextCounts.loverWins || 0) >= 3) earned.push('lover_win_3');
+
+  // 2) 누적 참여 & 누적 우승
+  if (nextPlays >= 1) earned.push('play_1');
+  if (nextPlays >= 3) earned.push('play_3');
+  if (nextPlays >= 5) earned.push('chronicler');
+  if (nextPlays >= 10) earned.push('veteran');
+  if (nextPlays >= 20) earned.push('play_20');
+  if (nextPlays >= 30) earned.push('play_30');
+  if (nextPlays >= 50) earned.push('play_50');
+  if (nextPlays >= 75) earned.push('play_75');
+  if (nextPlays >= 100) earned.push('play_100');
+  if (nextWins >= 2) earned.push('win_2');
+  if (nextWins >= 3) earned.push('win_3');
+  if (nextWins >= 5) earned.push('win_streak_5');
+  if (nextWins >= 10) earned.push('win_10');
+  if (nextWins >= 20) earned.push('win_20');
+  if (nextWins >= 50) earned.push('win_50');
+  if ((nextCounts.top3 || 0) >= 10) earned.push('top3_10');
+  if ((nextCounts.top5 || 0) >= 20) earned.push('top5_20');
+
+  // 3) 전투 & 무장
   if (kills >= 1) earned.push('first_blood');
+  if (kills >= 2) earned.push('kill_2');
   if (kills >= 4) earned.push('blood_class');
   if (kills >= 7) earned.push('island_predator');
+  if (kills >= 10) earned.push('kill_10');
+  if (isWin && kills >= 5 && (play.me.allies || []).length === 0) earned.push('red_graduation');
+  if (isWin && combats >= 5) earned.push('iron_wall');
+  if (combats >= 8) earned.push('brawler_8');
   if ((play.rangedKillCount || 0) >= 2) earned.push('sniper');
+  if ((play.nightKillCount || 0) >= 2) earned.push('night_stalker');
+  if (play.wonOutnumbered) earned.push('one_vs_many');
+  if ((play.mineKillCount || 0) >= 1) earned.push('mine_master');
+  if ((play.counterKillCount || 0) >= 1) earned.push('counter_strike');
+  if ((play.statusKillCount || 0) >= 1) earned.push('status_killer');
+  if ((play.weaponBrokeCount || 0) >= 1) earned.push('broken_blade');
+  if (isWin && (play.me.shield || 0) > 0) earned.push('armored_victor');
+  if (play.ambushWin) earned.push('ambush_survivor');
+
+  // 4) 탐색 · 파밍 · 생존
+  if (play.reachedDay2Dawn || (play.day >= 2 && curHour >= 6)) earned.push('day2_dawn');
+  if (play.reachedDay3Dawn || (play.day >= 3 && curHour >= 6)) earned.push('dawn_watcher');
+  if (play.reachedDay4Dawn || (play.day >= 4 && curHour >= 6)) earned.push('day4_dawn');
+  if (searches >= 5) earned.push('search_5');
+  if (searches >= 15) earned.push('treasure_seeker');
+  if (searches >= 30) earned.push('search_30');
+  if (itemGains >= 15) earned.push('hoarder_15');
+  if (itemUses >= 8) earned.push('field_medic');
+  if (itemUses >= 15) earned.push('master_user_15');
+  if (play.supplyClaimed) earned.push('supply_hunter');
+  if ((play.fishCount || 0) >= 3) earned.push('angler');
+  if ((play.fishCount || 0) >= 6) earned.push('sea_master');
+  if (play.nightGuardBlocked) earned.push('night_watch');
+  if (moves >= 18) earned.push('wanderer');
+  if (moves >= 30) earned.push('island_tour');
+  if ((play.fleeCount || 0) >= 5 && rankNum <= 5) earned.push('escape_artist');
+
+  // 5) 교류 · 동료 · 감염식 활동
+  if (socials >= 1) earned.push('first_talk');
+  if (allies >= 1 || (play.me.allies || []).length >= 1) earned.push('first_ally');
+  if ((play.persuadeSuccessCount || 0) >= 1) earned.push('silver_tongue');
   if (maxAffHearts >= 5) earned.push('eternal_vow');
+  if (isWin && (play.me.allies || []).some(a => getAffinity(a) >= 5)) earned.push('perfect_trust');
   if (play.reachedDay2NightWithAlly) earned.push('loyal_bond');
   if ((play.rescueCount || 0) >= 2) earned.push('savior');
   if ((play.careCount || 0) >= 3) earned.push('devotion');
+  if ((play.giftGiveCount || 0) >= 5) earned.push('generous_giver');
   if (distinctSocials >= 6 && socials >= 15) earned.push('social_butterfly');
-  if (searches >= 15) earned.push('treasure_seeker');
-  if (itemUses >= 8) earned.push('field_medic');
-  if (play.supplyClaimed) earned.push('supply_hunter');
-  if ((play.fishCount || 0) >= 3) earned.push('angler');
-  if (play.nightGuardBlocked) earned.push('night_watch');
-  if (moves >= 18) earned.push('wanderer');
-  if ((play.fleeCount || 0) >= 5 && rankNum <= 5) earned.push('escape_artist');
-  if (nextPlays >= 5) earned.push('chronicler');
-  if (nextPlays >= 10) earned.push('veteran');
-  if (nextWins >= 5) earned.push('win_streak_5');
+  if (play.vaccineCrafted) earned.push('vaccine_maker');
+  if (play.dnaScanned) earned.push('dna_detective');
+  if ((play.barricadeBuildCount || 0) >= 3) earned.push('fortress_builder');
+  if (infState && (infState.infectedKillCount || 0) >= 3) earned.push('midnight_hunter');
 
-  // 히든 칭호 판정 (26종)
+  // 6) 예능 · 성향 · 수집 · NPC · 누적 공개 칭호 (36종)
+  const killedNames = Array.isArray(play.killedNames) ? play.killedNames : [];
+  if ((play.wastefulHealCount || 0) >= 4) earned.push('wasteful_healer');
+  if ((play.fullBellyEatCount || 0) >= 5) earned.push('full_belly_pig');
+  if ((play.ghostChatCount || 0) >= 20) earned.push('chatty_ghost');
+  if ((play.totalSleepMinutesAll || 0) >= 720) earned.push('sleepyhead');
+  if ((play.fullBagMoveCount || 0) >= 15) earned.push('pack_mule');
+  if ((play.reachedDay2Dawn || (play.day >= 2 && curHour >= 6)) && moves === 0) earned.push('hikikomori');
+  if ((play.totalDamageTaken || 0) >= 25 && rankNum <= 5) earned.push('human_shield');
+  if ((play.darkFumbleCount || 0) >= 5) earned.push('dark_fumbler');
+  if ((play.chatTalkCount || 0) >= 50) earned.push('chatterbox_50');
+  if (play.sealedArmKill) earned.push('sealed_right_arm');
+  if (!isWin && rankNum === 2) earned.push('final_opponent');
+  if (Array.isArray(play.visitedZones) && play.visitedZones.length >= 12) earned.push('tourist_12');
+  if (Array.isArray(play.uniqueWeaponsObtained) && play.uniqueWeaponsObtained.length >= 6) earned.push('weapon_collector');
+  if ((play.rareFoundCount || 0) >= 4) earned.push('treasure_hunter_4');
+  if ((play.minePlantCount || 0) >= 3) earned.push('trap_artisan');
+  if (play.fishedOldBoot) earned.push('old_boot');
+  if ((play.firstStrikeCount || 0) >= 4) earned.push('first_mover_4');
+  if (kills === 0 && (play.firstStrikeCount || 0) === 0 && rankNum <= 5) earned.push('pacifist_top5');
+  if (combats <= 1 && rankNum <= 8) earned.push('shadow_top8');
+  if (allies === 0 && (play.me.allies || []).length === 0 && rankNum <= 5) earned.push('lone_top5');
+  if (play.fedEnemy) earned.push('feed_the_enemy');
+  if ((play.persuadeSuccessCount || 0) >= 2 || socials >= 10) earned.push('negotiator_8');
+  if ((play.giftGiveCount || 0) >= 8) earned.push('philanthropist_8');
+  if ((play.sharedMealCount || 0) >= 3) earned.push('shared_meal_3');
+  if (killedNames.includes('미나모토 시즈카')) earned.push('npc_shizuka_duel');
+  if (killedNames.includes('타치바나 히나타')) earned.push('npc_hinata_chef');
+  if (getAffinity('아마미야 리코') >= 5) earned.push('npc_riko_bond');
+  if (killedNames.includes('키지마 유키')) earned.push('npc_yuki_race');
+  if (killedNames.includes('쿠로사와 렌')) earned.push('npc_ren_archer');
+  if (killedNames.includes('카미야 소마')) earned.push('npc_soma_stage');
+  if (killedNames.includes('사쿠라바 미오')) earned.push('npc_mio_encore');
+  if (getAffinity('호시노 아카리') >= 5) earned.push('npc_akari_stars');
+  if ((nextCounts.deaths || 0) >= 30) earned.push('cum_death_30');
+  if (nextPlays >= 200) earned.push('cum_play_200');
+  if ((nextCounts.totalKills || 0) >= 50) earned.push('cum_kill_50');
+  if ((nextCounts.totalKills || 0) >= 200) earned.push('cum_kill_200');
+
+  // 히든 칭호 판정 (43종)
   if (isWin && hpNow === 1) earned.push('hp1_miracle');
   if (isWin && hpNow >= maxHpNow) earned.push('perfect_hp_win');
+  if (isWin && play.hitLowHp3 && hpNow >= maxHpNow) earned.push('phoenix_win');
   if (isWin && kills === 0) earned.push('bloodless_hand');
   if (isWin && kills === 0 && combats === 0) earned.push('untouchable_zero');
-  if (isWin && kills >= 5 && (play.me.allies || []).length === 0) earned.push('red_graduation');
-  if (isWin && combats >= 5) earned.push('iron_wall');
-  if ((play.nightKillCount || 0) >= 2) earned.push('night_stalker');
   if (isWin && !play.usedWeaponInCombat) earned.push('barehand_miracle');
-  if (play.wonOutnumbered) earned.push('one_vs_many');
+  if (isWin && (play.fleeCount || 0) >= 3) earned.push('cliff_gambler');
   if (isWin && activeConds.length >= 2) earned.push('hell_returner');
   if (isWin && (play.totalSleepTicks || 0) === 0) earned.push('no_sleep_win');
+  if ((play.reachedDay2Dawn || (play.day >= 2 && curHour >= 6)) && !play.hadFlashlightInNight1) earned.push('darkness_endured');
   if (isWin && hungerNow >= 90) earned.push('last_meal');
   if (isWin && hungerNow <= 15) earned.push('starving_victor');
-  if ((play.mineKillCount || 0) >= 1) earned.push('mine_master');
+  if (isInfSurvWin && !play.bittenInInfection) earned.push('flawless_quarantine');
+  if (isWin && nextPlays >= 100) earned.push('hundredth_miracle');
   if (play.usedUnilateralBreak && (isWin || cause.includes('고독한 신부'))) earned.push('betrayer_crown');
   if (isWin && play.gameMode === 'lover' && !play.escapeRouteWon && play.brokeInitialPartner) earned.push('heartbreaker');
   if (!isWin && cause.includes('고독한 신부')) earned.push('solo_lover_end');
   if (cause.includes('비익련리') || cause.includes('동반 자결')) earned.push('falling_stars');
   if (!isWin && cause.includes('자결') && !cause.includes('비익련리') && !cause.includes('동반 자결')) earned.push('self_end');
-  if (play.escapeRouteWon === 'boat') earned.push('escape_boat');
-  if (play.escapeRouteWon === 'hack') earned.push('escape_hack');
-  if (play.escapeRouteWon === 'flare') earned.push('escape_flare');
   if (!isWin && rankNum >= TARGET_HEADCOUNT) earned.push('tragic_first');
   if (!isWin && cause.includes('폐쇄 구역')) earned.push('zone_ash');
   if (!isWin && cause.includes('지뢰')) earned.push('watch_your_step');
   if (!isWin && cause.includes('아사')) earned.push('hungry_ghost');
-  if (isWin && play.gameMode === 'infection' && (cause.includes('구조선') || cause.includes('소탕'))) earned.push('infection_dawn_win');
-  if (isWin && play.gameMode === 'infection' && cause.includes('장악 승리')) earned.push('infection_apex');
+  if (isWin && (play.statusInflictedCount || 0) >= 4) earned.push('pain_is_youth');
+  if (isWin && (play.starvingMinutesAll || 0) >= 360) earned.push('miracle_recovery');
+  if (isWin && (play.nightKillCount || 0) >= 3 && kills === (play.nightKillCount || 0)) earned.push('dark_judge');
+  if ((play.smokeUseCount || 0) >= 2) earned.push('smoke_master');
+  if ((play.careCount || 0) >= 6) earned.push('white_angel');
+  if (play.killedFormerAlly) earned.push('former_ally_kill');
+  if (!isWin && play.usedUnilateralBreak) earned.push('betrayer_end');
+  if (play.escapeRouteWon && (play.me.allies || []).length >= 1) earned.push('escape_together');
+  if ((nextCounts.deaths || 0) >= 108) earned.push('cum_death_108');
+  if (nextPlays >= 300) earned.push('cum_play_300');
+  if ((nextCounts.totalKills || 0) >= 500) earned.push('cum_kill_500');
+  if (nextWins >= 100) earned.push('cum_win_100');
+  if ((nextCounts.bareKills || 0) >= 30) earned.push('cum_bare_30');
 
   return [...new Set(earned)];
 }
@@ -8570,19 +9006,51 @@ async function recordCharResult(rankNum, isWin) {
   const c = getPickedChar();
   if (!c) return;
 
-  const nextPlays = (c.plays || 0) + 1;
-  const nextWins = (c.wins || 0) + (isWin ? 1 : 0);
-  const nextBest = c.best_rank ? Math.min(c.best_rank, rankNum) : rankNum;
+  const isInfNonFirst = (play.gameMode === 'infection' && !(isWin && rankNum === 1));
+  const nextPlays = isInfNonFirst ? (c.plays || 0) : ((c.plays || 0) + 1);
+  const nextWins = isInfNonFirst ? (c.wins || 0) : ((c.wins || 0) + (isWin ? 1 : 0));
+  const nextBest = isInfNonFirst
+    ? (c.best_rank || null)
+    : (c.best_rank ? Math.min(c.best_rank, rankNum) : rankNum);
 
   const meta = parseCharMeta(c);
-  meta.ranks.unshift(rankNum);
+  if (!isInfNonFirst) {
+    meta.ranks.unshift(rankNum);
+    meta.counts = meta.counts || { top3: 0, top5: 0, adultWins: 0, loverWins: 0, deaths: 0, totalKills: 0, bareKills: 0 };
+    if (rankNum <= 3) meta.counts.top3 = (meta.counts.top3 || 0) + 1;
+    if (rankNum <= 5) meta.counts.top5 = (meta.counts.top5 || 0) + 1;
+    if (isWin && play.gameMode === 'adult') meta.counts.adultWins = (meta.counts.adultWins || 0) + 1;
+    if (isWin && play.gameMode === 'lover') meta.counts.loverWins = (meta.counts.loverWins || 0) + 1;
+    if (!isWin) meta.counts.deaths = (meta.counts.deaths || 0) + 1;
+    meta.counts.totalKills = (meta.counts.totalKills || 0) + (play.killCount || 0);
+    meta.counts.bareKills = (meta.counts.bareKills || 0) + (play.bareKillCount || 0);
+  }
+
   const prevOwned = new Set(meta.titles || []);
-  const newlyEarned = evaluateUnlockedTitleIds(rankNum, isWin, play.deathReason, nextPlays, nextWins);
+  const newlyEarned = evaluateUnlockedTitleIds(rankNum, isWin, play.deathReason, nextPlays, nextWins, meta.counts);
+  const mergedTitles = new Set([...(meta.titles || []), ...newlyEarned]);
+  if (mergedTitles.size >= 50 && !mergedTitles.has('title_collector_50')) {
+    mergedTitles.add('title_collector_50');
+    newlyEarned.push('title_collector_50');
+  }
   const brandNew = newlyEarned.filter(id => !prevOwned.has(id));
   play.newUnlockedTitles = brandNew.map(id => TITLE_CATALOG.find(t => t.id === id)).filter(Boolean);
-  meta.titles = [...new Set([...(meta.titles || []), ...newlyEarned])];
+  meta.titles = [...mergedTitles];
+
+  // 게임 중 이미 토스트를 띄운 칭호는 중복 팝업 제외하고 나머지만 팝업 표시
+  const alreadyToasted = new Set(play.toastedTitleIds || []);
+  const toToastNow = play.newUnlockedTitles.filter(t => !alreadyToasted.has(t.id));
+  if (toToastNow.length > 0) queueTitleUnlockToasts(toToastNow);
 
   const serializedMeta = serializeCharMeta(meta);
+
+  if (isInfNonFirst) {
+    if (brandNew.length > 0) {
+      await sb.from('user_characters').update({ title: serializedMeta }).eq('id', c.id);
+      c.title = serializedMeta;
+    }
+    return;
+  }
 
   await sb.from('user_characters').update({
     plays: nextPlays,
@@ -9523,7 +9991,9 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   play.fishCount = 0;
   play.nightGuardBlocked = false;
   play.fleeCount = 0;
+  play.reachedDay2Dawn = false;
   play.reachedDay3Dawn = false;
+  play.reachedDay4Dawn = false;
   play.reachedDay2NightWithAlly = false;
   play.everEquippedWeapon = false;
   play.usedWeaponInCombat = false;
@@ -9533,6 +10003,46 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   play.usedUnilateralBreak = false;
   play.escapeRouteWon = null;
   play.newUnlockedTitles = [];
+  play.persuadeSuccessCount = 0;
+  play.giftGiveCount = 0;
+  play.weaponBrokeCount = 0;
+  play.statusKillCount = 0;
+  play.counterKillCount = 0;
+  play.ambushWin = false;
+  play.hadFlashlightInNight1 = false;
+  play.hitLowHp3 = false;
+  play.vaccineCrafted = false;
+  play.dnaScanned = false;
+  play.barricadeBuildCount = 0;
+  play.bittenInInfection = false;
+  play.toastedTitleIds = [];
+  play.wastefulHealCount = 0;
+  play.fullBellyEatCount = 0;
+  play.ghostChatCount = 0;
+  play.chatTalkCount = 0;
+  play.totalSleepMinutesAll = 0;
+  play.starvingMinutesAll = 0;
+  play.fullBagMoveCount = 0;
+  play.totalDamageTaken = 0;
+  play._prevHpForDmg = MAX_HP;
+  play.darkFumbleCount = 0;
+  play.sealedArmKill = false;
+  play.visitedZones = [startZone];
+  play.uniqueWeaponsObtained = [];
+  play.rareFoundCount = 0;
+  play._seenItemUids = {};
+  play.minePlantCount = 0;
+  play.fishedOldBoot = false;
+  play.firstStrikeCount = 0;
+  play.attackedByNames = [];
+  play.fedEnemy = false;
+  play.sharedMealCount = 0;
+  play.killedNames = [];
+  play.bareKillCount = 0;
+  play.formerAllyNames = [];
+  play.killedFormerAlly = false;
+  play.smokeUseCount = 0;
+  play.statusInflictedCount = 0;
   watchOvernight = false;
   isSleepingNow = false;
   sleepHealCarry = 0;
@@ -9865,8 +10375,20 @@ async function respondIncomingBreakup(accept, isLover) {
   refreshGameUI();
 }
 
+let _rtUiRedrawTimer = null;
+let _rtPlayersFetchTimer = null;
+function scheduleRealtimeUiRedraw() {
+  if (_rtUiRedrawTimer) return;
+  _rtUiRedrawTimer = setTimeout(() => {
+    _rtUiRedrawTimer = null;
+    if (play.finished) return;
+    refreshGameUI();
+    drawIslandMap();
+  }, 150);
+}
+
 function bindGameRealtime() {
-  if (!play.code || !sb) return;
+  if (!play.code || !sb || play.isSolo) return;
   if (activeGameMainChan) { try { sb.removeChannel(activeGameMainChan); } catch (e) {} }
   renderedChatMsgIds.clear();
 
@@ -9971,18 +10493,47 @@ function bindGameRealtime() {
         await handleIncomingInfectionEvent(payload);
       }
     })
-    // 3. room_players 정본 동기화 (Base64 아바타 제외 경량 조회로 Egress 대폭 절감)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'room_players', filter: `room_code=eq.${play.code}` }, async () => {
+    // 3. room_players 정본 동기화 (UPDATE는 p.new 인메모리 즉시 반영으로 DB SELECT 0회 · 버스트 150ms 병합!)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'room_players', filter: `room_code=eq.${play.code}` }, async p => {
       if (play.finished) return;
-      const { data } = await sb.from('room_players').select(ROOM_PLAYERS_LITE_COLS).eq('room_code', play.code);
-      if (data) {
-        applySyncedPlayersSnapshot(data);
-        if (!play.me.alive && !play.finished) {
-          await checkMultiSpectatorEnd(play.deathReason || '관전 종료');
+      if (p.eventType === 'UPDATE' && p.new && p.new.id) {
+        const idx = (play.players || []).findIndex(pl => String(pl.id) === String(p.new.id));
+        if (idx >= 0) {
+          const cur = play.players[idx];
+          const updated = {
+            ...cur,
+            zone: p.new.zone ?? cur.zone,
+            hp: typeof p.new.hp === 'number' ? p.new.hp : cur.hp,
+            alive: typeof p.new.alive === 'boolean' ? p.new.alive : cur.alive,
+            combat_state: p.new.combat_state !== undefined ? p.new.combat_state : cur.combat_state
+          };
+          play.players[idx] = updated;
+          if (String(updated.id) === String(play.pid)) {
+            if (typeof updated.hp === 'number') play.me.hp = updated.hp;
+            if (typeof updated.alive === 'boolean' && !updated.alive && play.me.alive) {
+              play.me.alive = false;
+            }
+          }
+          if (!play.me.alive && !play.finished) {
+            await checkMultiSpectatorEnd(play.deathReason || '관전 종료');
+          }
+          scheduleRealtimeUiRedraw();
+          return;
         }
-        refreshGameUI();
-        drawIslandMap();
       }
+      if (_rtPlayersFetchTimer) return;
+      _rtPlayersFetchTimer = setTimeout(async () => {
+        _rtPlayersFetchTimer = null;
+        if (play.finished || !play.code) return;
+        const { data } = await sb.from('room_players').select(ROOM_PLAYERS_LITE_COLS).eq('room_code', play.code);
+        if (data) {
+          applySyncedPlayersSnapshot(data);
+          if (!play.me.alive && !play.finished) {
+            await checkMultiSpectatorEnd(play.deathReason || '관전 종료');
+          }
+          scheduleRealtimeUiRedraw();
+        }
+      }, 600);
     })
     // 4. 채팅 및 P2P 이벤트(동맹/고백/동행이동/선물 등)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'room_messages', filter: `room_code=eq.${play.code}` }, async p => {
@@ -9991,6 +10542,10 @@ function bindGameRealtime() {
       if (msg.id) {
         if (renderedChatMsgIds.has(msg.id)) return;
         renderedChatMsgIds.add(msg.id);
+        if (renderedChatMsgIds.size > 500) {
+          const firstKey = renderedChatMsgIds.values().next().value;
+          if (firstKey !== undefined) renderedChatMsgIds.delete(firstKey);
+        }
       }
 
       const myName = getPickedChar()?.name;
@@ -10325,7 +10880,11 @@ function refreshGameUI() {
 
   const pBox = document.getElementById('refMyPortrait');
   const safeMyAv = safeImgUrl(m.avatar);
-  pBox.innerHTML = safeMyAv ? `<img src="${safeMyAv}" alt="">` : esc((c?.name || '실').slice(0, 1));
+  const myAvKey = `${safeMyAv ? safeMyAv.length + ':' + safeMyAv.slice(0, 32) : ''}|${c?.name || '실'}`;
+  if (pBox && pBox.dataset.avKey !== myAvKey) {
+    pBox.dataset.avKey = myAvKey;
+    pBox.innerHTML = safeMyAv ? `<img src="${safeMyAv}" alt="">` : esc((c?.name || '실').slice(0, 1));
+  }
   const myEqTitle = c ? getEquippedTitleText(c) : '';
   document.getElementById('refMyName').textContent = c ? c.name : '실험체';
   const myClubEl = document.getElementById('refMyClub');
@@ -10406,39 +10965,52 @@ function refreshGameUI() {
 
   const allyEl = document.getElementById('refAllyList');
   if (!m.allies.length) {
-    if (play.isSolo) {
-      allyEl.innerHTML = `<div class="ref-ally-empty">아직 ${roleLbl}이 없다 (최대 ${MAX_ALLIES}명)</div>`;
-    } else {
-      allyEl.innerHTML = `<div class="ref-ally-empty" style="margin-bottom:4px;">아직 ${roleLbl}이 없다</div>`;
+    const emptyKey = `empty|${play.isSolo ? '1' : '0'}|${roleLbl}`;
+    if (allyEl.dataset.renderKey !== emptyKey) {
+      allyEl.dataset.renderKey = emptyKey;
+      if (play.isSolo) {
+        allyEl.innerHTML = `<div class="ref-ally-empty">아직 ${roleLbl}이 없다 (최대 ${MAX_ALLIES}명)</div>`;
+      } else {
+        allyEl.innerHTML = `<div class="ref-ally-empty" style="margin-bottom:4px;">아직 ${roleLbl}이 없다</div>`;
+      }
     }
     closeAllyMenu();
   } else {
-    allyEl.innerHTML = m.allies.map(aName => {
-      const isHuman = isHumanPlayerName(aName);
-      const pRow = play.players.find(p => p.name === aName);
-      const npcInfo = NPC_ROSTER.find(n => n.name === aName);
+    const allyRenderKey = m.allies.map(aName => {
       const st = getParticipantState(aName);
       const isOpen = allyMenuExpanded && m.selectedAlly === aName;
-      const selCls = isOpen ? ' selected' : '';
-      const avUrl = safeImgUrl(getParticipantAvatar(aName));
-      const avHtml = avUrl ? `<img src="${avUrl}" alt="">` : esc(aName.slice(0, 1));
-      const condBadge = (st.condition && st.condition !== '양호')
-        ? ` <span style="background:#234936;color:#eae2ce;padding:0 3px;font-size:9px;">${esc(st.condition)}</span>`
-        : '';
-      const npcWepTag = !isHuman ? ` · ${getNpcWeaponSpec(aName).name}` : '';
-      const subRow = isHuman
-        ? `<div style="color:#8eb8ff;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(roleLbl)} · ${esc(st.condition)}</div>`
-        : `<div style="color:#c7d6f5;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">호감도 ${renderHearts(getAffinity(aName))}${esc(npcWepTag)} · ${esc(st.condition)}</div>`;
-      return `
-        <div class="ref-ally-card${selCls}" onclick="toggleAllyAccordionMenu('${jsArg(aName)}')">
-          <div class="ref-chat-av" style="width:34px;height:34px;">${avHtml}</div>
-          <div style="min-width:0;">
-            <div style="font-weight:bold;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(aName)}${condBadge} <span style="font-size:10px;color:#8eb8ff;">HP ${st.hp}/${st.maxHp}</span></div>
-            <div style="color:#9ab4e6;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(pRow?.club || npcInfo?.club || roleLbl)} · 허기 ${st.hunger} · 소지 ${st.bag.length}개</div>
-            ${subRow}
-          </div>
-        </div>`;
-    }).join('');
+      const wepNm = !isHumanPlayerName(aName) ? getNpcWeaponSpec(aName).name : '';
+      return `${aName}:${isOpen ? 1 : 0}:${st.hp}/${st.maxHp}:${st.hunger}:${st.bag.length}:${st.condition}:${getAffinity(aName)}:${wepNm}`;
+    }).join('|');
+    if (allyEl.dataset.renderKey !== allyRenderKey) {
+      allyEl.dataset.renderKey = allyRenderKey;
+      allyEl.innerHTML = m.allies.map(aName => {
+        const isHuman = isHumanPlayerName(aName);
+        const pRow = play.players.find(p => p.name === aName);
+        const npcInfo = NPC_ROSTER.find(n => n.name === aName);
+        const st = getParticipantState(aName);
+        const isOpen = allyMenuExpanded && m.selectedAlly === aName;
+        const selCls = isOpen ? ' selected' : '';
+        const avUrl = safeImgUrl(getParticipantAvatar(aName));
+        const avHtml = avUrl ? `<img src="${avUrl}" alt="">` : esc(aName.slice(0, 1));
+        const condBadge = (st.condition && st.condition !== '양호')
+          ? ` <span style="background:#234936;color:#eae2ce;padding:0 3px;font-size:9px;">${esc(st.condition)}</span>`
+          : '';
+        const npcWepTag = !isHuman ? ` · ${getNpcWeaponSpec(aName).name}` : '';
+        const subRow = isHuman
+          ? `<div style="color:#8eb8ff;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(roleLbl)} · ${esc(st.condition)}</div>`
+          : `<div style="color:#c7d6f5;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">호감도 ${renderHearts(getAffinity(aName))}${esc(npcWepTag)} · ${esc(st.condition)}</div>`;
+        return `
+          <div class="ref-ally-card${selCls}" onclick="toggleAllyAccordionMenu('${jsArg(aName)}')">
+            <div class="ref-chat-av" style="width:34px;height:34px;">${avHtml}</div>
+            <div style="min-width:0;">
+              <div style="font-weight:bold;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(aName)}${condBadge} <span style="font-size:10px;color:#8eb8ff;">HP ${st.hp}/${st.maxHp}</span></div>
+              <div style="color:#9ab4e6;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(pRow?.club || npcInfo?.club || roleLbl)} · 허기 ${st.hunger} · 소지 ${st.bag.length}개</div>
+              ${subRow}
+            </div>
+          </div>`;
+      }).join('');
+    }
   }
 
   const actCol = document.getElementById('refActionCol');
