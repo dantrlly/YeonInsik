@@ -4,7 +4,7 @@ const sb = (typeof supabase !== 'undefined' && supabase?.createClient)
   ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
   : null;
 
-const MAX_HP = 20;
+const MAX_HP = 18;
 const GAME_MIN_PER_REAL_SEC = 2.5;
 const CLOSE_CYCLE_SEC = 210;
 const CLOSE_WARN_SEC = 40;
@@ -429,26 +429,63 @@ function safeImgUrl(url) {
   return null;
 }
 
+function getStrBonus(strVal) {
+  // 근력 2점 올릴 때마다 피해 +1 (근력 1~2: +0 / 3~4: +1 / 5~6: +2)
+  return Math.floor(Math.max(0, (Number(strVal) || 1) - 1) * 0.5);
+}
+
+// 무기 피해: 표시된 공격력이 '최대치'. 최소는 절반(올림). 그 위에 근력 보정과 특기 보너스를 더한다.
+function weaponDamageRange(maxAtk, strBonus = 0, extra = 0) {
+  const hi = Math.max(1, Math.round(Number(maxAtk) || 1));
+  const lo = Math.max(1, Math.ceil(hi / 2));
+  return { lo: lo + strBonus + extra, hi: hi + strBonus + extra };
+}
+
+function rollWeaponDamage(maxAtk, strBonus = 0, extra = 0) {
+  const hi = Math.max(1, Math.round(Number(maxAtk) || 1));
+  const lo = Math.max(1, Math.ceil(hi / 2));
+  return lo + Math.floor(Math.random() * (hi - lo + 1)) + strBonus + extra;
+}
+
+function getNpcStrBonus(name) {
+  const meta = NPC_ROSTER.find(n => n.name === name);
+  if (!meta) return 0;
+  const str = (meta.club === '검도부' || meta.trait === '호전적' || meta.trait === '돌격형') ? 3 : 2;
+  return getStrBonus(str);
+}
+
+function formatWeaponDesc(it) {
+  if (!it) return '';
+  const rarePrefix = it.rare ? '★ 희귀 · ' : '';
+  const atkVal = it.baseAtk ?? it.atk ?? 2;
+  const kindStr = it.kind || '근접';
+  const effStr = (it.statusEffect && (it.statusChance || 0) > 0)
+    ? ` · ${Math.round(it.statusChance * 100)}% ${it.statusEffect}`
+    : '';
+  const duraStr = it.dura != null ? ` · 내구 ${it.dura}/${it.maxDura || it.dura}` : '';
+  return `${rarePrefix}공격력 ${atkVal} (${kindStr})${effStr}${duraStr}`;
+}
+
 const NPC_WEAPON_CATALOG = {
   '단도': { atk: 5, kind: '날붙이', dura: 7, statusEffect: '출혈', statusChance: 0.40 },
   '망원경봉': { atk: 4, kind: '근접', dura: 6, statusEffect: '부상', statusChance: 0.25 },
-  '금속자': { atk: 3, kind: '날붙이', dura: 6, statusEffect: '출혈', statusChance: 0.30 },
+  '금속자': { atk: 3, kind: '근접', dura: 6 },
   '무채': { atk: 3, kind: '근접', dura: 5 },
-  '대나무활': { atk: 5, kind: '원거리', dura: 7, statusEffect: '출혈', statusChance: 0.30 },
+  '대나무활': { atk: 5, kind: '원거리', dura: 7 },
   '사냥활': { atk: 6, kind: '원거리', dura: 7, statusEffect: '출혈', statusChance: 0.35 },
   '연출용단검': { atk: 4, kind: '날붙이', dura: 6, statusEffect: '출혈', statusChance: 0.35 },
   '메탈스틱': { atk: 4, kind: '근접', dura: 7, statusEffect: '부상', statusChance: 0.28 },
   '릴레이봉': { atk: 3, kind: '근접', dura: 7, statusEffect: '부상', statusChance: 0.25 },
-  '핀셋': { atk: 3, kind: '날붙이', dura: 5, statusEffect: '출혈', statusChance: 0.25 },
+  '핀셋': { atk: 3, kind: '근접', dura: 5 },
   '죽도': { atk: 5, kind: '근접', dura: 8, statusEffect: '부상', statusChance: 0.35 },
-  '화살대': { atk: 4, kind: '원거리', dura: 6, statusEffect: '출혈', statusChance: 0.30 },
+  '화살대': { atk: 4, kind: '원거리', dura: 6 },
   '스케치북': { atk: 2, kind: '근접', dura: 5 },
   '기타넥': { atk: 5, kind: '근접', dura: 6, statusEffect: '부상', statusChance: 0.35 },
   '구급함': { atk: 3, kind: '근접', dura: 6 },
   '중식도': { atk: 6, kind: '날붙이', dura: 6, statusEffect: '출혈', statusChance: 0.45 },
   '소품지팡이': { atk: 3, kind: '근접', dura: 6 },
   '사냥칼': { atk: 5, kind: '날붙이', dura: 7, statusEffect: '출혈', statusChance: 0.42 },
-  '잉크펜': { atk: 3, kind: '날붙이', dura: 5, statusEffect: '출혈', statusChance: 0.25 },
+  '잉크펜': { atk: 3, kind: '근접', dura: 5 },
   '드럼채': { atk: 3, kind: '근접', dura: 6 },
   '스파이크슈즈': { atk: 4, kind: '근접', dura: 6, statusEffect: '부상', statusChance: 0.30 },
   '알코올솜': { atk: 2, kind: '근접', dura: 4 },
@@ -472,7 +509,7 @@ function getNpcWeaponSpec(npcName) {
   const activeWep = localWep || dbWep;
 
   if (activeWep && activeWep.name) {
-    const baseAtk = Number(activeWep.baseAtk ?? activeWep.atk ?? 4);
+    const baseAtk = Number(activeWep.baseAtk ?? activeWep.atk ?? 3);
     const dura = Number(activeWep.dura ?? 6);
     const maxDura = Number(activeWep.maxDura ?? dura);
     return {
@@ -491,11 +528,11 @@ function getNpcWeaponSpec(npcName) {
   const base = LOOT_ITEMS.find(x => x.name === wName)
     || STARTER_WEAPONS.find(x => x.name === wName)
     || NPC_WEAPON_CATALOG[wName]
-    || { atk: 4, kind: '근접', dura: 6 };
+    || { atk: 3, kind: '근접', dura: 6 };
   return {
     name: wName,
-    baseAtk: base.atk || 4,
-    atk: Math.max(2, (base.atk || 4) + clubBonus),
+    baseAtk: base.atk || 3,
+    atk: Math.max(2, (base.atk || 3) + clubBonus),
     kind: base.kind || '근접',
     dura: base.dura || 6,
     maxDura: base.maxDura || base.dura || 6,
@@ -586,15 +623,15 @@ const CLUB_DATA = [
 ];
 
 const STARTER_WEAPONS = [
-  { name: '커터칼', atk: 4, kind: '날붙이', dura: 6, maxDura: 6, desc: '공격력 4 (날붙이) · 내구 6/6' },
+  { name: '커터칼', atk: 4, kind: '날붙이', statusEffect: '출혈', statusChance: 0.38, dura: 6, maxDura: 6, desc: '공격력 4 (날붙이) · 38% 출혈 · 내구 6/6' },
   { name: '목검', atk: 4, kind: '근접', dura: 7, maxDura: 7, desc: '공격력 4 (근접) · 내구 7/7' },
   { name: '쇠파이프', atk: 5, kind: '근접', dura: 5, maxDura: 5, desc: '공격력 5 (근접) · 내구 5/5' },
   { name: '우산', atk: 3, kind: '근접', dura: 6, maxDura: 6, desc: '공격력 3 (근접) · 내구 6/6' },
   { name: '프라이팬', atk: 4, kind: '근접', dura: 8, maxDura: 8, desc: '공격력 4 (근접) · 내구 8/8' },
   { name: '가위', atk: 4, kind: '날붙이', dura: 6, maxDura: 6, desc: '공격력 4 (날붙이) · 내구 6/6' },
-  { name: '단검', atk: 5, kind: '날붙이', dura: 8, maxDura: 8, desc: '공격력 5 (날붙이) · 내구 8/8' },
+  { name: '단검', atk: 5, kind: '날붙이', statusEffect: '출혈', statusChance: 0.45, dura: 8, maxDura: 8, desc: '공격력 5 (날붙이) · 45% 출혈 · 내구 8/8' },
   { name: '새총', atk: 4, kind: '원거리', dura: 8, maxDura: 8, desc: '공격력 4 (원거리) · 내구 8/8' },
-  { name: '사냥 활', atk: 6, kind: '원거리', dura: 7, maxDura: 7, desc: '공격력 6 (원거리) · 내구 7/7' },
+  { name: '사냥 활', atk: 6, kind: '원거리', statusEffect: '출혈', statusChance: 0.35, dura: 7, maxDura: 7, desc: '공격력 6 (원거리) · 35% 출혈 · 내구 7/7' },
   { name: '돌멩이', atk: 2, kind: '원거리', dura: 3, maxDura: 3, desc: '공격력 2 (원거리) · 3회 사용' },
   { name: '야구배트', atk: 5, kind: '근접', dura: 6, maxDura: 6, desc: '공격력 5 (근접) · 내구 6/6' },
   { name: '국어사전', atk: 3, kind: '근접', dura: 7, maxDura: 7, desc: '공격력 3 (근접) · 내구 7/7' }
@@ -650,31 +687,31 @@ const LOOT_ITEMS = [
   { name: "대걸레", type: "weapon", atk: 3, kind: "근접", dura: 5, maxDura: 5, rare: false, desc: "공격력 3 (근접) · 내구 5/5" },
   { name: "리코더", type: "weapon", atk: 2, kind: "근접", dura: 4, maxDura: 4, rare: false, desc: "공격력 2 (근접) · 내구 4/4" },
   { name: "국어사전", type: "weapon", atk: 3, kind: "근접", dura: 7, maxDura: 7, rare: false, desc: "공격력 3 (근접) · 내구 7/7" },
-  { name: "프라이팬", type: "weapon", atk: 4, kind: "근접", statusEffect: "부상", statusChance: 0.30, dura: 8, maxDura: 8, rare: false, desc: "공격력 4 (근접) · 30% 부상 · 내구 8/8" },
+  { name: "프라이팬", type: "weapon", atk: 4, kind: "근접", statusEffect: "부상", statusChance: 0.3, dura: 8, maxDura: 8, rare: false, desc: "공격력 4 (근접) · 30% 부상 · 내구 8/8" },
   { name: "쇠파이프", type: "weapon", atk: 5, kind: "근접", statusEffect: "부상", statusChance: 0.35, dura: 5, maxDura: 5, rare: false, desc: "공격력 5 (근접) · 35% 부상 · 내구 5/5" },
   { name: "녹슨 쇠파이프", type: "weapon", atk: 5, kind: "근접", statusEffect: "중독", statusChance: 0.42, dura: 4, maxDura: 4, rare: false, desc: "공격력 5 (근접) · 42% 중독 · 내구 4/4" },
   { name: "장도리 망치", type: "weapon", atk: 6, kind: "근접", statusEffect: "부상", statusChance: 0.45, dura: 6, maxDura: 6, rare: false, desc: "공격력 6 (근접) · 45% 부상 · 내구 6/6" },
   { name: "야구배트", type: "weapon", atk: 5, kind: "근접", statusEffect: "부상", statusChance: 0.35, dura: 6, maxDura: 6, rare: false, desc: "공격력 5 (근접) · 35% 부상 · 내구 6/6" },
   { name: "곡괭이", type: "weapon", atk: 5, kind: "근접", statusEffect: "출혈", statusChance: 0.35, dura: 10, maxDura: 10, rare: false, desc: "공격력 5 (근접) · 35% 출혈 · 내구 10/10" },
-  { name: "죽창", type: "weapon", atk: 5, kind: "근접", statusEffect: "출혈", statusChance: 0.40, dura: 4, maxDura: 4, rare: false, desc: "공격력 5 (근접) · 40% 출혈 · 내구 4/4" },
-  { name: "★ 목검", type: "weapon", atk: 6, kind: "근접", statusEffect: "부상", statusChance: 0.40, dura: 8, maxDura: 8, rare: true, desc: "★ 희귀 · 공격력 6 (근접) · 내구 8/8" },
-  { name: "★ 소방도끼", type: "weapon", atk: 7, kind: "근접", statusEffect: "출혈", statusChance: 0.50, dura: 6, maxDura: 6, rare: true, desc: "★ 희귀 · 공격력 7 (근접) · 내구 6/6" },
-  { name: "★ 고압 테이저건", type: "weapon", atk: 6, kind: "근접", statusEffect: "피로", statusChance: 0.65, dura: 5, maxDura: 5, rare: true, desc: "★ 희귀 · 공격력 6 (전기) · 내구 5/5" },
-  { name: "커터칼", type: "weapon", atk: 4, kind: "날붙이", statusEffect: "출혈", statusChance: 0.38, dura: 6, maxDura: 6, rare: false, desc: "공격력 4 (날붙이) · 내구 6/6" },
-  { name: "가위", type: "weapon", atk: 4, kind: "날붙이", statusEffect: "출혈", statusChance: 0.38, dura: 6, maxDura: 6, rare: false, desc: "공격력 4 (날붙이) · 내구 6/6" },
-  { name: "원예용 가위", type: "weapon", atk: 5, kind: "날붙이", statusEffect: "출혈", statusChance: 0.45, dura: 6, maxDura: 6, rare: false, desc: "공격력 5 (날붙이) · 내구 6/6" },
-  { name: "제도용 컴퍼스", type: "weapon", atk: 3, kind: "날붙이", statusEffect: "출혈", statusChance: 0.32, dura: 5, maxDura: 5, rare: false, desc: "공격력 3 (날붙이) · 내구 5/5" },
-  { name: "단검", type: "weapon", atk: 5, kind: "날붙이", statusEffect: "출혈", statusChance: 0.45, dura: 8, maxDura: 8, rare: false, desc: "공격력 5 (날붙이) · 내구 8/8" },
+  { name: "죽창", type: "weapon", atk: 5, kind: "근접", statusEffect: "출혈", statusChance: 0.4, dura: 4, maxDura: 4, rare: false, desc: "공격력 5 (근접) · 40% 출혈 · 내구 4/4" },
+  { name: "★ 목검", type: "weapon", atk: 6, kind: "근접", statusEffect: "부상", statusChance: 0.4, dura: 8, maxDura: 8, rare: true, desc: "★ 희귀 · 공격력 6 (근접) · 40% 부상 · 내구 8/8" },
+  { name: "★ 소방도끼", type: "weapon", atk: 7, kind: "근접", statusEffect: "출혈", statusChance: 0.5, dura: 6, maxDura: 6, rare: true, desc: "★ 희귀 · 공격력 7 (근접) · 50% 출혈 · 내구 6/6" },
+  { name: "★ 고압 테이저건", type: "weapon", atk: 6, kind: "근접", statusEffect: "피로", statusChance: 0.65, dura: 5, maxDura: 5, rare: true, desc: "★ 희귀 · 공격력 6 (근접) · 65% 피로 · 내구 5/5" },
+  { name: "커터칼", type: "weapon", atk: 4, kind: "날붙이", statusEffect: "출혈", statusChance: 0.38, dura: 6, maxDura: 6, rare: false, desc: "공격력 4 (날붙이) · 38% 출혈 · 내구 6/6" },
+  { name: "가위", type: "weapon", atk: 4, kind: "날붙이", dura: 6, maxDura: 6, rare: false, desc: "공격력 4 (날붙이) · 내구 6/6" },
+  { name: "원예용 가위", type: "weapon", atk: 5, kind: "날붙이", statusEffect: "출혈", statusChance: 0.45, dura: 6, maxDura: 6, rare: false, desc: "공격력 5 (날붙이) · 45% 출혈 · 내구 6/6" },
+  { name: "제도용 컴퍼스", type: "weapon", atk: 3, kind: "날붙이", dura: 5, maxDura: 5, rare: false, desc: "공격력 3 (날붙이) · 내구 5/5" },
+  { name: "단검", type: "weapon", atk: 5, kind: "날붙이", statusEffect: "출혈", statusChance: 0.45, dura: 8, maxDura: 8, rare: false, desc: "공격력 5 (날붙이) · 45% 출혈 · 내구 8/8" },
   { name: "독단검", type: "weapon", atk: 5, kind: "날붙이", statusEffect: "중독", statusChance: 0.55, dura: 6, maxDura: 6, rare: false, desc: "공격력 5 (날붙이) · 55% 중독 · 내구 6/6" },
-  { name: "식칼", type: "weapon", atk: 6, kind: "날붙이", statusEffect: "출혈", statusChance: 0.48, dura: 6, maxDura: 6, rare: false, desc: "공격력 6 (날붙이) · 내구 6/6" },
-  { name: "낫", type: "weapon", atk: 6, kind: "날붙이", statusEffect: "출혈", statusChance: 0.50, dura: 7, maxDura: 7, rare: false, desc: "공격력 6 (날붙이) · 내구 7/7" },
-  { name: "★ 일본도 모형", type: "weapon", atk: 8, kind: "날붙이", statusEffect: "출혈", statusChance: 0.60, dura: 6, maxDura: 6, rare: true, desc: "★ 희귀 · 공격력 8 (날붙이) · 내구 6/6" },
+  { name: "식칼", type: "weapon", atk: 6, kind: "날붙이", statusEffect: "출혈", statusChance: 0.48, dura: 6, maxDura: 6, rare: false, desc: "공격력 6 (날붙이) · 48% 출혈 · 내구 6/6" },
+  { name: "낫", type: "weapon", atk: 6, kind: "날붙이", statusEffect: "출혈", statusChance: 0.5, dura: 7, maxDura: 7, rare: false, desc: "공격력 6 (날붙이) · 50% 출혈 · 내구 7/7" },
+  { name: "★ 일본도 모형", type: "weapon", atk: 8, kind: "날붙이", statusEffect: "출혈", statusChance: 0.6, dura: 6, maxDura: 6, rare: true, desc: "★ 희귀 · 공격력 8 (날붙이) · 60% 출혈 · 내구 6/6" },
   { name: "돌멩이", type: "weapon", atk: 2, kind: "원거리", dura: 3, maxDura: 3, rare: false, desc: "공격력 2 (원거리) · 3회 사용" },
   { name: "새총", type: "weapon", atk: 4, kind: "원거리", dura: 8, maxDura: 8, rare: false, desc: "공격력 4 (원거리) · 내구 8/8" },
-  { name: "사냥 활", type: "weapon", atk: 6, kind: "원거리", statusEffect: "출혈", statusChance: 0.35, dura: 7, maxDura: 7, rare: false, desc: "공격력 6 (원거리) · 내구 7/7" },
-  { name: "★ 바람총", type: "weapon", atk: 6, kind: "원거리", statusEffect: "중독", statusChance: 0.65, dura: 5, maxDura: 5, rare: true, desc: "★ 희귀 · 공격력 6 (원거리) · 내구 5/5" },
-  { name: "★ 조명탄", type: "weapon", atk: 7, kind: "원거리", statusEffect: "부상", statusChance: 0.55, dura: 2, maxDura: 2, rare: true, desc: "★ 희귀 · 공격력 7 (원거리) · 2회" },
-  { name: "★ 석궁", type: "weapon", atk: 8, kind: "원거리", statusEffect: "출혈", statusChance: 0.55, dura: 5, maxDura: 5, rare: true, desc: "★ 희귀 · 공격력 8 (원거리) · 내구 5/5" },
+  { name: "사냥 활", type: "weapon", atk: 6, kind: "원거리", statusEffect: "출혈", statusChance: 0.35, dura: 7, maxDura: 7, rare: false, desc: "공격력 6 (원거리) · 35% 출혈 · 내구 7/7" },
+  { name: "★ 바람총", type: "weapon", atk: 6, kind: "원거리", statusEffect: "중독", statusChance: 0.65, dura: 5, maxDura: 5, rare: true, desc: "★ 희귀 · 공격력 6 (원거리) · 65% 중독 · 내구 5/5" },
+  { name: "★ 조명탄", type: "weapon", atk: 7, kind: "원거리", statusEffect: "부상", statusChance: 0.55, dura: 2, maxDura: 2, rare: true, desc: "★ 희귀 · 공격력 7 (원거리) · 55% 부상 · 2회" },
+  { name: "★ 석궁", type: "weapon", atk: 8, kind: "원거리", statusEffect: "출혈", statusChance: 0.55, dura: 5, maxDura: 5, rare: true, desc: "★ 희귀 · 공격력 8 (원거리) · 55% 출혈 · 내구 5/5" },
   { name: "★ 화살 묶음", type: "repair", val: 5, rare: true, desc: "★ 희귀 · 장착 무기 내구 +5 보충" },
   { name: "숫돌", type: "repair", val: 3, rare: false, desc: "장착 무기 내구 +3 수리" },
   { name: "펜싱 마스크", type: "armor", shield: 2, rare: false, desc: "착용 시 피격 피해 경감 (보호 2)" },
@@ -696,8 +733,8 @@ const LOOT_ITEMS = [
   { name: "★ 구급 상자", type: "heal", val: 9, cures: ["출혈", "중독", "부상"], rare: true, desc: "★ 희귀 · HP +9 · 출혈/중독/부상 치료" },
   { name: "★ 응급 수혈팩", type: "heal", val: 11, cures: ["출혈", "피로"], rare: true, desc: "★ 희귀 · HP +11 · 심각한 출혈 및 피로 회복" },
   { name: "★ 군용 외상 응급팩", type: "heal", val: 12, cures: ["출혈", "부상"], rare: true, desc: "★ 희귀 · HP +12 · 출혈/부상 전문 치료" },
-  { name: "★ 만능 구급 키트", type: "heal", val: 15, cures: ["출혈", "중독", "부상", "피로"], rare: true, desc: "★ 희귀 · HP +15 (전량 회복) · 모든 상태이상 치료" },
-  { name: "★ 생체 재생 앰플", type: "heal", val: 15, cures: ["출혈", "중독", "부상", "피로", "굶주림"], rare: true, desc: "★ 희귀 · HP +15 (전량 회복) · 모든 상태이상 해제" },
+  { name: "★ 만능 구급 키트", type: "heal", val: 18, cures: ["출혈", "중독", "부상", "피로"], rare: true, desc: "★ 희귀 · HP +18 (전량 회복) · 모든 상태이상 치료" },
+  { name: "★ 생체 재생 앰플", type: "heal", val: 18, cures: ["출혈", "중독", "부상", "피로", "굶주림"], rare: true, desc: "★ 희귀 · HP +18 (전량 회복) · 모든 상태이상 해제" },
   { name: "사과", type: "food", val: 16, rare: false, desc: "허기 +16" },
   { name: "야생 열매", type: "food", val: 15, rare: false, desc: "허기 +15" },
   { name: "생수", type: "food", val: 14, rare: false, desc: "허기 +14 · 갈증 해소" },
@@ -715,6 +752,7 @@ const LOOT_ITEMS = [
   { name: "★ 낚싯대", type: "fishing", uses: 5, rare: true, desc: "★ 희귀 · 해변/선착장/저수지/어촌에서 낚시 (5회)" },
   { name: "★ 쌍안경", type: "binocular", rare: true, desc: "★ 희귀 · 인접 구역 생존자 위치 정찰" },
   { name: "호신용 스프레이", type: "spray", uses: 2, rare: false, desc: "전투 중 사용 시 도주 성공률 +45% (2회)" },
+  { name: "호소문", type: "persuade", uses: 2, rare: false, desc: "전투 중 사용 시 설득 성공률 +40% (2회)" },
   { name: "수제 방패", type: "armor", shield: 3, rare: false, desc: "착용 시 피격 피해 경감 (보호 3)" },
   { name: "비상 무전기", type: "radio", uses: 2, rare: false, desc: "섬 전체 구역별 생존자 분포 스캔 (2회)" },
   { name: "고열량 초코바", type: "food", val: 22, cures: ["피로"], rare: false, desc: "허기 +22 · 피로 즉시 해제" },
@@ -732,48 +770,61 @@ const LOOT_ITEMS = [
 
 // 2일차 밤 긴급 보급 상자 전용 아이템 (성능은 우수하되 밸런스를 해치지 않는 전술 장비)
 const SUPPLY_CRATE_ITEMS = [
-  { name: "★ 전술 단검", type: "weapon", atk: 6, kind: "날붙이", dura: 8, maxDura: 8, rare: true, statusEffect: "출혈", statusChance: 0.38, desc: "★ 보급 · 공격력 6 · 날붙이 · 내구 8 · 출혈 38%" },
-  { name: "★ 컴포지트 보우", type: "weapon", atk: 6, kind: "원거리", dura: 8, maxDura: 8, rare: true, statusEffect: "부상", statusChance: 0.30, desc: "★ 보급 · 공격력 6 · 원거리 · 내구 8 · 부상 30%" },
+  { name: "★ 전술 단검", type: "weapon", atk: 6, kind: "날붙이", dura: 8, maxDura: 8, rare: true, statusEffect: "출혈", statusChance: 0.38, desc: "★ 보급 · 공격력 6 (날붙이) · 38% 출혈 · 내구 8/8" },
+  { name: "★ 컴포지트 보우", type: "weapon", atk: 6, kind: "원거리", dura: 8, maxDura: 8, rare: true, statusEffect: "부상", statusChance: 0.30, desc: "★ 보급 · 공격력 6 (원거리) · 30% 부상 · 내구 8/8" },
   { name: "★ 케블라 경량 조끼", type: "armor", shield: 3, rare: true, desc: "★ 보급 · 착용 시 전투 피격 3회 방어 (피해 -2)" },
   { name: "★ 야전 구급 팩", type: "heal", val: 7, cures: ["출혈", "부상", "중독"], rare: true, desc: "★ 보급 · HP +7 · 출혈/부상/중독 즉시 해제" },
   { name: "★ 군용 에너지 젤", type: "food", val: 35, hpVal: 2, cures: ["피로", "굶주림"], rare: true, desc: "★ 보급 · 허기 +35 · HP +2 · 피로/굶주림 해제" },
   { name: "★ 섬광 연막탄", type: "smoke", uses: 2, rare: true, desc: "★ 보급 · 전투 중 사용 시 즉시 도주 성공 (2회)" }
 ];
 
-// 칭호 도감 (공개 18종 + 히든 19종 = 총 37종 · 히든 미획득 시 이름만 공개하고 조건은 ????)
+// 칭호 도감 (공개 24종 + 히든 26종 = 총 50종 · 히든 미획득 시 이름만 공개하고 조건은 ????)
 const TITLE_CATALOG = [
-  // 공개 칭호 (18종)
+  // 공개 칭호 (24종)
   { id: 'first_survivor',   name: '최후의 생존자',     hidden: false, desc: '성인식 모드에서 1위 우승 달성' },
-  { id: 'lover_pair_win',   name: '비익련리',          hidden: false, desc: '연인식 모드에서 최후의 한 쌍 공동 우승 달성' },
+  { id: 'lover_pair_win',   name: '비익련리',          hidden: false, desc: '연인식 모드에서 최후의 연인 공동 우승 달성' },
   { id: 'lone_wolf',        name: '고독한 늑대',       hidden: false, desc: '동료 영입 없이 단독으로 최종 우승 달성' },
+  { id: 'top_three',        name: '최후의 문턱',       hidden: false, desc: '최종 순위 3위 이내 달성' },
   { id: 'dawn_watcher',     name: '새벽을 본 자',      hidden: false, desc: '3일차 아침(06:00)까지 생존' },
+  { id: 'first_blood',      name: '첫 번째 피',        hidden: false, desc: '한 게임에서 처음으로 상대 1명 이상 직접 처치' },
   { id: 'blood_class',      name: '피의 교실',         hidden: false, desc: '한 게임에서 4명 이상 직접 처치' },
   { id: 'island_predator',  name: '섬의 포식자',       hidden: false, desc: '한 게임에서 7명 이상 직접 처치' },
   { id: 'sniper',           name: '명사수',            hidden: false, desc: '한 게임에서 원거리 무기로 2명 이상 처치' },
   { id: 'eternal_vow',      name: '영원한 서약',       hidden: false, desc: 'NPC 호감도 ♥5(만렙) 달성' },
+  { id: 'loyal_bond',       name: '끝없는 신뢰',       hidden: false, desc: '동료·연인과 함께 2일차 밤(18:00) 이후까지 생존' },
   { id: 'savior',           name: '구원자',            hidden: false, desc: '한 게임에서 구출 개입 2회 이상 수행' },
   { id: 'devotion',         name: '헌신의 손길',       hidden: false, desc: '동료·연인에게 먹여주기 또는 치료 3회 이상 수행' },
   { id: 'social_butterfly', name: '섬의 마당발',       hidden: false, desc: '서로 다른 6명 이상과 교류하고 총 교류 15회 이상 달성' },
+  { id: 'treasure_seeker',  name: '섬의 탐색가',       hidden: false, desc: '한 게임에서 구역 탐색 15회 이상 수행' },
+  { id: 'field_medic',      name: '야전 의무관',       hidden: false, desc: '한 게임에서 아이템 사용 8회 이상 수행' },
   { id: 'supply_hunter',    name: '하늘의 선물',       hidden: false, desc: '2일차 밤 긴급 보급 상자 개봉 성공' },
   { id: 'angler',           name: '강태공',            hidden: false, desc: '한 게임에서 낚시 3회 이상 성공' },
   { id: 'night_watch',      name: '밤의 파수꾼',       hidden: false, desc: '불침번 경계로 야간 기습 방어 성공' },
   { id: 'wanderer',         name: '발이 부르트도록',   hidden: false, desc: '한 게임에서 구역 이동 18회 이상 달성' },
   { id: 'escape_artist',    name: '도주의 달인',       hidden: false, desc: '전투 도주 5회 이상 성공 후 최종 5위 이내 진입' },
+  { id: 'chronicler',       name: '섬의 기록자',       hidden: false, desc: '누적 시뮬레이션 5회 이상 참여' },
   { id: 'veteran',          name: '백전노장',          hidden: false, desc: '누적 시뮬레이션 10회 이상 참여' },
   { id: 'win_streak_5',     name: '전설의 실험체',     hidden: false, desc: '누적 1위 우승 5회 달성' },
-  // 히든 칭호 (19종 — 미획득 시 이름만 공개, 조건 ????)
-  { id: 'hp1_miracle',      name: '★ 실낱같은 숨결',   hidden: true,  desc: 'HP가 정확히 1/20인 상태로 최종 우승 달성' },
-  { id: 'perfect_hp_win',   name: '★ 무결점의 생존',   hidden: true,  desc: 'HP 20/20 풀체력 상태로 최종 우승 달성' },
+  // 히든 칭호 (26종 — 미획득 시 이름만 공개, 조건 ????)
+  { id: 'hp1_miracle',      name: '★ 실낱같은 숨결',   hidden: true,  desc: `HP가 정확히 1/${MAX_HP}인 상태로 최종 우승 달성` },
+  { id: 'perfect_hp_win',   name: '★ 무결점의 생존',   hidden: true,  desc: `HP ${MAX_HP}/${MAX_HP} 풀체력 상태로 최종 우승 달성` },
   { id: 'bloodless_hand',   name: '★ 깨끗한 손',       hidden: true,  desc: '단 한 명도 직접 처치하지 않고(0킬) 최종 우승 달성' },
   { id: 'untouchable_zero', name: '★ 무혈입성',        hidden: true,  desc: '교전 0회 · 0킬로 최종 우승 달성' },
   { id: 'red_graduation',   name: '★ 붉은 졸업식',     hidden: true,  desc: '5명 이상 직접 처치한 뒤 단독 최종 우승 달성' },
-  { id: 'barehand_miracle', name: '★ 맨손의 기적',     hidden: true,  desc: '무기를 한 번도 장착하지 않고 최종 우승 달성' },
+  { id: 'iron_wall',        name: '★ 강철의 방패',     hidden: true,  desc: '한 게임에서 5회 이상 교전을 치르고 최종 우승 달성' },
+  { id: 'night_stalker',    name: '★ 어둠의 사냥꾼',   hidden: true,  desc: '야간 시간대(18:00~05:59)에 2명 이상 직접 처치' },
+  { id: 'barehand_miracle', name: '★ 맨손의 기적',     hidden: true,  desc: '무기로 한 번도 공격하지 않고(맨손) 최종 우승 달성' },
   { id: 'one_vs_many',      name: '★ 일당백의 증명',   hidden: true,  desc: '1대2 이상 다인 전투에서 도주 없이 격파 승리' },
   { id: 'hell_returner',    name: '★ 지옥에서 돌아온 자', hidden: true, desc: '상태이상 2종 이상 동시 보유 상태로 최종 우승 달성' },
   { id: 'no_sleep_win',     name: '★ 잠들지 않는 눈',  hidden: true,  desc: '단 한 번도 잠들지 않고 끝까지 살아남아 최종 우승' },
-  { id: 'mine_master',      name: '★ 함정 마스터',     hidden: true,  desc: '매설한 지뢰로 2명 이상 처치' },
+  { id: 'last_meal',        name: '★ 만찬의 생존자',   hidden: true,  desc: '허기 90 이상을 유지한 상태로 최종 우승 달성' },
+  { id: 'starving_victor',  name: '★ 굶주린 승리자',   hidden: true,  desc: '허기 15 이하의 극한 굶주림 상태로 최종 우승 달성' },
+  { id: 'mine_master',      name: '★ 함정 마스터',     hidden: true,  desc: '매설한 지뢰로 1명 이상 처치' },
   { id: 'betrayer_crown',   name: '★ 피 묻은 반지',    hidden: true,  desc: '일방 파기 아이템 사용 후 최종 우승 또는 고독사 처형' },
+  { id: 'heartbreaker',     name: '★ 엇갈린 맹세',     hidden: true,  desc: '연인식에서 초기 연인과 헤어진 뒤 새 연인과 최후의 연인 공동 우승' },
+  { id: 'solo_lover_end',   name: '★ 홀로 남은 신부',  hidden: true,  desc: '연인식에서 연인을 잃고 고독사 처형으로 실험 종료' },
   { id: 'falling_stars',    name: '★ 함께 지는 별',    hidden: true,  desc: '연인식 동반 자결(비익련리) 엔딩 도달' },
+  { id: 'self_end',         name: '★ 스스로 내린 막',  hidden: true,  desc: '자결을 선택해 실험 종료' },
   { id: 'escape_boat',      name: '★ 안개 너머의 항해', hidden: true, desc: '선착장에서 구명정 가동 탈출 성공' },
   { id: 'escape_hack',      name: '★ 규칙 파괴자',     hidden: true,  desc: '등대 송신탑 목걸이 제어 해킹 탈출 성공' },
   { id: 'escape_flare',     name: '★ 붉은 신호탄',     hidden: true,  desc: '3일차 이후 절벽/등대에서 헬기 구조 신호 탈출 성공' },
@@ -967,6 +1018,7 @@ let modalState = {
   defending: false,
   ambush: false,
   sprayBonus: 0,
+  persuadeBonus: 0,
   joinedLateMe: false,
   watchSaved: false,
   isPvp: false,
@@ -1178,6 +1230,7 @@ function buildMyCombatStatePayload() {
     actionKind: play.actionKind || null,
     bag: (play.me.bag || []).map(it => ({
       uid: it.uid, name: it.name, type: it.type, atk: it.atk, kind: it.kind,
+      statusEffect: it.statusEffect || null, statusChance: it.statusChance || 0,
       val: it.val, dura: it.dura, maxDura: it.maxDura, shield: it.shield,
       uses: it.uses, cures: it.cures, desc: it.desc
     }))
@@ -1257,6 +1310,9 @@ async function reconcileRoomStateFromServer() {
 
       // 연인식 초기 페어 누락 방지 (비방장이 실시간 이벤트를 놓쳤을 때 방 옵션에서 복구)
       const waitOpt = rawBanned.find(x => x && typeof x === 'object' && x.__waitOpt);
+      if (play.gameMode === 'lover' && Array.isArray(waitOpt?.npcAlliances) && waitOpt.npcAlliances.length > 0 && npcAlliances.length === 0) {
+        npcAlliances = waitOpt.npcAlliances.map(pair => [pair[0], pair[1]]);
+      }
       if (play.gameMode === 'lover' && myName && !play.hadInitialPartner && play.me.allies.length === 0 && waitOpt?.loverPairs?.[myName]) {
         const myP = waitOpt.loverPairs[myName];
         play.me.allies = [myP];
@@ -1672,7 +1728,7 @@ function renderCreator() {
 
   const s = draft.stats;
   document.getElementById('clogStatLines').innerHTML = `
-    <div>근력 ${s.str} — 무기 공격력 보정 +${Math.floor((s.str - 1) * 0.5)}</div>
+    <div>근력 ${s.str} — 무기 공격력 보정 +${getStrBonus(s.str)}</div>
     <div>민첩 ${s.agi} — 회피율 ${Math.min(40, Math.max(3, (s.agi - 1) * 5))}%, 도주 및 선제 행동 보정</div>
     <div>운 ${s.luk} — 탐색 성공률 ${Math.min(92, 62 + (s.luk - 1) * 5)}%</div>
     <div>재주 ${s.dex} — 설득 및 교류 효율 보정</div>
@@ -1792,7 +1848,24 @@ async function equipCharTitle(titleId, currentFilter = 'all') {
       await sb.from('user_characters').update({ title: serialized }).eq('id', c.id);
     } catch (e) {}
   }
-  openDetailView(c.id);
+  const inWaitRoom = document.getElementById('viewWaitRoom')?.classList.contains('active') && waitRoom.code && play.pid;
+  if (inWaitRoom) {
+    try {
+      await sb.from('room_players').update({
+        stats: {
+          str: c.str, agi: c.agi, luk: c.luk, dex: c.dex,
+          plays: c.plays || 0, wins: c.wins || 0, best_rank: c.best_rank || null,
+          equipped_title: getEquippedTitleText(c) || '',
+          ready: waitRoom.host ? true : Boolean(waitRoom.ready),
+          is_host: Boolean(waitRoom.host),
+          avatar: c.avatar_data || null
+        }
+      }).eq('id', play.pid);
+      await reloadWaitRoomMembers();
+    } catch (e) {}
+  } else {
+    openDetailView(c.id);
+  }
   openTitleCatalogModal(currentFilter);
 }
 
@@ -2023,7 +2096,7 @@ function genCode() {
   return s;
 }
 
-async function insertMatchedNpcs(code, playerCount = 1) {
+async function insertMatchedNpcs(code, playerCount = 1, modeNow = 'adult') {
   const safePlayers = Math.max(1, Math.min(TARGET_HEADCOUNT - 1, Number(playerCount) || 1));
   const needed = TARGET_HEADCOUNT - safePlayers;
   const shuffled = [...NPC_ROSTER].sort(() => Math.random() - 0.5);
@@ -2031,6 +2104,28 @@ async function insertMatchedNpcs(code, playerCount = 1) {
     ...n,
     exp_number: 100 + idx + 1
   }));
+
+  const npcPairs = [];
+  let soloPartnerName = null;
+  if (modeNow === 'lover') {
+    const shuffledZones = [...ISLAND_ZONES].sort(() => Math.random() - 0.5);
+    let startIdx = 0;
+    if (safePlayers === 1 && roster.length > 0) {
+      // 솔로 연인식: 첫 NPC는 플레이어와 폐교에서 함께 시작, 나머지 30명은 모두 2인 1조 연인으로 짝지어 배치
+      roster[0].zone = 'old_school';
+      soloPartnerName = roster[0].name;
+      startIdx = 1;
+    }
+    let zCursor = 0;
+    for (let i = startIdx; i + 1 < roster.length; i += 2) {
+      const pairZone = shuffledZones[zCursor % shuffledZones.length].id;
+      zCursor++;
+      roster[i].zone = pairZone;
+      roster[i + 1].zone = pairZone;
+      npcPairs.push([roster[i].name, roster[i + 1].name]);
+    }
+  }
+
   await sb.from('room_players').insert(roster.map(n => {
     const wep = getNpcWeaponSpec(n.name);
     const agi = n.club === '육상부' ? 4 : (n.club === '검도부' ? 3 : 2);
@@ -2065,7 +2160,7 @@ async function insertMatchedNpcs(code, playerCount = 1) {
       }
     };
   }));
-  return roster.length;
+  return { count: roster.length, npcPairs, soloPartnerName };
 }
 
 async function createGameRoom() {
@@ -2159,6 +2254,7 @@ async function enterWaitRoom(code, isHost, hostName, title, maxPlayers, isPrivat
       stats: {
         str: c.str, agi: c.agi, luk: c.luk, dex: c.dex,
         plays: c.plays || 0, wins: c.wins || 0, best_rank: c.best_rank || null,
+        equipped_title: getEquippedTitleText(c) || '',
         ready: Boolean(isHost),
         is_host: Boolean(isHost),
         avatar: c.avatar_data || null
@@ -2255,6 +2351,7 @@ async function toggleWaitReady() {
     stats: {
       str: c.str, agi: c.agi, luk: c.luk, dex: c.dex,
       plays: c.plays || 0, wins: c.wins || 0, best_rank: c.best_rank || null,
+      equipped_title: getEquippedTitleText(c) || '',
       ready: waitRoom.ready,
       is_host: false,
       avatar: c.avatar_data || null
@@ -2386,18 +2483,23 @@ function renderWaitRoomUI() {
       const isHostMember = isMemberHost(m);
       const isReady = isHostMember || Boolean(st.ready);
       const bestTxt = st.best_rank ? `${st.best_rank}위` : '-';
+      const eqTitle = String(st.equipped_title || '').trim();
+      const titleLineHtml = eqTitle ? `<div class="wait-slot-title">[${esc(eqTitle)}]</div>` : '';
       const badgeHtml = isHostMember
         ? `<span class="wait-badge host">★ 방장</span>`
         : (isReady ? `<span class="wait-badge ready">준비완료</span>` : `<span class="wait-badge">대기중</span>`);
       grid.innerHTML += `
         <div class="wait-slot-card">
-          <div class="wait-slot-av">${avHtml}</div>
-          <div>
-            <div style="font-size:12px;font-weight:bold;color:#fff;">${esc(m.name)}</div>
+          <div class="wait-slot-left">
+            ${badgeHtml}
+            <div class="wait-slot-av">${avHtml}</div>
+          </div>
+          <div style="min-width:0;">
+            ${titleLineHtml}
+            <div style="font-size:12px;font-weight:bold;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(m.name)}</div>
             <div style="font-size:10px;color:#c7d6f5;">실험체-${m.exp_number} · ${esc(m.club)}</div>
             <div style="font-size:10px;color:#9ab4e6;">근${st.str || 1} 민${st.agi || 1} 운${st.luk || 1} 재${st.dex || 1}</div>
             <div style="font-size:10px;color:#8eb8ff;">${st.plays || 0}회 · 1위 ${st.wins || 0} · 최고 ${bestTxt}</div>
-            <div style="margin-top:3px;">${badgeHtml}</div>
           </div>
         </div>`;
     }
@@ -2578,6 +2680,8 @@ async function hostStartWaitRoomMatch() {
       }
     }
 
+    const { count: npcCnt, npcPairs } = await insertMatchedNpcs(code, humanCnt, modeNow);
+
     const optPayload = {
       __waitOpt: true,
       gameMode: modeNow,
@@ -2585,10 +2689,10 @@ async function hostStartWaitRoomMatch() {
       ghostChat: waitRoom.ghostChat || 'ghost_only',
       durationMin: Number(waitRoom.durationMin || 35),
       loverPairs: prePairs,
-      loverZones: preZones
+      loverZones: preZones,
+      npcAlliances: modeNow === 'lover' ? npcPairs : null
     };
 
-    const npcCnt = await insertMatchedNpcs(code, humanCnt);
     await sb.from('rooms').update({ status: 'playing', banned_zones: [optPayload] }).eq('code', code);
     if (waitRoomPollTimer) { clearInterval(waitRoomPollTimer); waitRoomPollTimer = null; }
     if (waitRoom.chan) { try { sb.removeChannel(waitRoom.chan); } catch (e) {} waitRoom.chan = null; }
@@ -2600,7 +2704,8 @@ async function hostStartWaitRoomMatch() {
       gameMode: modeNow,
       durationMin: Number(waitRoom.durationMin || 35),
       loverPairs: prePairs,
-      loverZones: preZones
+      loverZones: preZones,
+      npcAlliances: modeNow === 'lover' ? npcPairs : null
     });
 
     await sb.from('room_messages').insert([{
@@ -2620,8 +2725,13 @@ async function startSoloMatch() {
   await sb.from('rooms').insert([{
     code, host_name: c.name, title: `${c.name} 솔로`, is_private: true, max_players: 1, status: 'playing', banned_zones: []
   }]);
-  const npcCnt = await insertMatchedNpcs(code, 1);
-  await launchPlay(code, true, c, npcCnt, true, { gameMode: selMode, durationMin: 35 });
+  const { count: npcCnt, npcPairs, soloPartnerName } = await insertMatchedNpcs(code, 1, selMode);
+  await launchPlay(code, true, c, npcCnt, true, {
+    gameMode: selMode,
+    durationMin: 35,
+    npcAlliances: selMode === 'lover' ? npcPairs : null,
+    soloPartnerName
+  });
 }
 
 async function addFriendItem() {
@@ -2665,7 +2775,9 @@ function drawLobbyFriends() {
 function getNpcAllyPairName(npcName) {
   const pair = (npcAlliances || []).find(([a, b]) => a === npcName || b === npcName);
   if (!pair) return null;
-  return pair[0] === npcName ? pair[1] : pair[0];
+  const partnerName = pair[0] === npcName ? pair[1] : pair[0];
+  const partnerRow = (play.players || []).find(p => p.name === partnerName && p.alive);
+  return partnerRow ? partnerName : null;
 }
 
 function getActiveConditions(condList) {
@@ -2911,7 +3023,7 @@ function getNpcState(npcName) {
           name: wep.name, type: 'weapon', atk: wep.baseAtk, kind: wep.kind,
           dura: wep.dura, maxDura: wep.maxDura,
           statusEffect: wep.statusEffect, statusChance: wep.statusChance,
-          desc: `공격력 ${wep.baseAtk} (${wep.kind}) · 내구 ${wep.dura}/${wep.maxDura}`
+          desc: formatWeaponDesc({ name: wep.name, atk: wep.baseAtk, kind: wep.kind, dura: wep.dura, maxDura: wep.maxDura, statusEffect: wep.statusEffect, statusChance: wep.statusChance })
         }),
         ensureItemUid({ name: '빵', type: 'food', val: 28, desc: '허기 +28 · 굶주림 완화' }),
         ensureItemUid({ name: '붕대', type: 'heal', val: 5, cures: ['출혈'], desc: 'HP +5 · 출혈 치료' })
@@ -2933,10 +3045,7 @@ function getItemDesc(it) {
     || STARTER_FOODS.find(x => x.name === it.name)
     || STARTER_UTILITIES.find(x => x.name === it.name);
   if (ref && ref.desc) return ref.desc;
-  if (it.type === 'weapon') {
-    const dStr = it.dura != null ? ` · 내구 ${it.dura}/${it.maxDura || it.dura}` : '';
-    return `공격력 ${it.atk || 3} (${it.kind || '근접'})${dStr}`;
-  }
+  if (it.type === 'weapon') return formatWeaponDesc(it);
   if (it.type === 'food') return `허기 +${it.val || 20}`;
   if (it.type === 'heal') {
     const cStr = Array.isArray(it.cures) && it.cures.length ? ` · ${it.cures.join('/')} 치료` : '';
@@ -2955,7 +3064,7 @@ function consumeEquippedWeaponDurability(c) {
 
   if (eqIdx >= 0 && play.me.bag[eqIdx]) {
     play.me.bag[eqIdx].dura = w.dura;
-    play.me.bag[eqIdx].desc = `공격력 ${play.me.bag[eqIdx].atk || w.baseAtk} (${play.me.bag[eqIdx].kind || w.kind || '근접'}) · 내구 ${w.dura}/${w.maxDura}`;
+    play.me.bag[eqIdx].desc = formatWeaponDesc({ ...play.me.bag[eqIdx], dura: w.dura, maxDura: w.maxDura });
   }
 
   const prevDura = w.dura;
@@ -2964,8 +3073,8 @@ function consumeEquippedWeaponDurability(c) {
 
   if (w.dura <= 0) {
     if (eqIdx >= 0) play.me.bag.splice(eqIdx, 1);
-    const sBon = Math.floor(((c?.str || 1) - 1) * 0.5);
-    play.me.weapon = { name: '맨손', baseAtk: 1, atk: 1 + sBon, kind: '근접', dura: null, maxDura: null, uid: null };
+    const sBon = getStrBonus(c?.str || 1);
+    play.me.weapon = { name: '맨손', baseAtk: 1, atk: 1 + sBon, kind: '근접', statusEffect: null, statusChance: 0, dura: null, maxDura: null, uid: null };
     return { broke: true, brokenName: prevName, dura: 0, maxDura: prevMax };
   }
   return { broke: false, name: prevName, dura: prevDura, maxDura: prevMax };
@@ -2979,8 +3088,8 @@ function unequipWeaponIfRemoved(removedItem) {
     || (!w.uid && play.me.bag.some(b => b.type === 'weapon' && b.name === w.name));
   if (!stillHas) {
     const c = getPickedChar();
-    const sBon = Math.floor(((c?.str || 1) - 1) * 0.5);
-    play.me.weapon = { name: '맨손', baseAtk: 1, atk: 1 + sBon, kind: '근접', dura: null, maxDura: null, uid: null };
+    const sBon = getStrBonus(c?.str || 1);
+    play.me.weapon = { name: '맨손', baseAtk: 1, atk: 1 + sBon, kind: '근접', statusEffect: null, statusChance: 0, dura: null, maxDura: null, uid: null };
   }
 }
 
@@ -3282,8 +3391,8 @@ function openAllyInteractionMenu(name) {
       </div>
       <div class="ref-ally-grid">
         ${medicBtn}
-        <button type="button" class="ref-ally-act-btn" onclick="doAllyAction('advise_eat')">음식 먹기 권유</button>
-        <button type="button" class="ref-ally-act-btn" onclick="doAllyAction('advise_sleep')">잠자기 권유</button>
+        <button type="button" class="ref-ally-act-btn" onclick="doAllyAction('advise_eat')">음식 권유</button>
+        <button type="button" class="ref-ally-act-btn" onclick="doAllyAction('advise_sleep')">${st.sleeping ? '깨우기' : '잠자기 권유'}</button>
         <button type="button" class="ref-ally-act-btn" onclick="doAllyAction('eat')">${eatBtnLabel}</button>
         <button type="button" class="ref-ally-act-btn" onclick="doAllyAction('watch')">불침번 부탁</button>
         <button type="button" class="ref-ally-act-btn" onclick="doAllyAction('story')">이야기 듣기</button>
@@ -3881,6 +3990,14 @@ async function interactNearNpc(npcName, askJoin = false) {
     return;
   }
 
+  if (!isHumanPlayerName(npcName)) {
+    const curNpcPartner = getNpcAllyPairName(npcName);
+    if (curNpcPartner) {
+      await appendGameLog(`[${fmtClock()}] ${npcName}은(는) 이미 ${curNpcPartner}과(와) ${isLover ? '연인' : '동료'} 관계다.`, true);
+      return;
+    }
+  }
+
   if (isLover && !isHumanPlayerName(npcName)) {
     const curAff = getAffinity(npcName);
     const reqHearts = play.brokeInitialPartner ? 3 : 2;
@@ -4267,17 +4384,19 @@ function getEffectiveWeaponDamage(c) {
   const strVal = c?.str || 1;
   const w = play.me.weapon;
   const hasWeapon = w && w.name && w.name !== '맨손';
-  const strBonus = Math.floor((strVal - 1) * 0.5);
+  const strBonus = getStrBonus(strVal);
   let res = {
     baseAtk: 1,
     strBonus,
     clubBonus: 0,
-    dmg: Math.max(1, Math.min(3, 1 + strBonus)),
+    dmg: Math.max(1, 1 + strBonus),
+    minDmg: Math.max(1, 1 + strBonus),
+    maxDmg: Math.max(1, 1 + strBonus),
     clubAtkMsg: ''
   };
 
   if (hasWeapon) {
-    const baseAtk = w.baseAtk ?? w.atk ?? 4;
+    const baseAtk = w.baseAtk ?? w.atk ?? 2;
     let clubAtkBonus = 0;
     let clubAtkMsg = '';
     if (c?.club === '궁도부' && w.kind === '원거리') {
@@ -4290,12 +4409,14 @@ function getEffectiveWeaponDamage(c) {
       clubAtkBonus += 1;
       clubAtkMsg = ' [음악부 특기: 리듬 콤보 +1]';
     }
-    // 20 HP 밸런스 기준: 일반 무기 2~4, 희귀 무기 4~6 피해
+    // 표시 공격력(무기 기본 + 근력보정) 그대로 피해 적용 (+ 동아리 특기 발동 시 +1)
     res = {
       baseAtk,
       strBonus,
       clubBonus: clubAtkBonus,
-      dmg: Math.max(2, Math.round((baseAtk + strBonus) * 0.62) + clubAtkBonus + Math.floor(Math.random() * 2)),
+      dmg: rollWeaponDamage(baseAtk, strBonus, clubAtkBonus),
+      minDmg: weaponDamageRange(baseAtk, strBonus, 0).lo,
+      maxDmg: weaponDamageRange(baseAtk, strBonus, 0).hi,
       clubAtkMsg
     };
   } else if (c?.club === '음악부' && Math.random() < 0.25) {
@@ -4338,8 +4459,9 @@ function getBattlePersuadeProb(c, enemyName, isPvp = false) {
   const base = curH >= 3 ? 0.62 : 0.36;
   const dexBonus = ((c?.dex || 1) - 1) * 0.04;
   const dramaBonus = (c?.club === '연극부') ? 0.15 : 0;
+  const itemBonus = modalState.persuadeBonus || 0;
   const dayDecay = Math.max(0, (play.day - 2) * 0.06);
-  return Math.max(0.10, Math.min(0.88, base + dexBonus + dramaBonus - dayDecay));
+  return Math.max(0.10, Math.min(0.95, base + dexBonus + dramaBonus + itemBonus - dayDecay));
 }
 
 function getNpcWeaponPower(npcName) {
@@ -4359,7 +4481,7 @@ function makeCombatantFromPlayerRow(pRow, side) {
   const st = parsePlayerStats(pRow);
   const cs = (pRow.combat_state && typeof pRow.combat_state === 'object') ? pRow.combat_state : {};
   const defaultAgi = nMeta?.club === '육상부' ? 4 : (nMeta?.club === '검도부' ? 3 : 2);
-  const wPow = pRow.is_npc ? getNpcWeaponPower(pRow.name) : { weaponName: cs.weapon?.name || '무장', atk: cs.weapon?.baseAtk || (3 + Math.floor(((st.str || 2) - 1) * 0.5)), kind: cs.weapon?.kind || '근접' };
+  const wPow = pRow.is_npc ? getNpcWeaponPower(pRow.name) : { weaponName: cs.weapon?.name || '무장', atk: cs.weapon?.baseAtk || (2 + getStrBonus(st.str || 2)), kind: cs.weapon?.kind || '근접' };
   return {
     id: String(pRow.id),
     name: pRow.name,
@@ -4669,6 +4791,9 @@ async function applyServerBattleUpdate(bRow, autoOpenIfParticipant = true) {
         await new Promise(r => setTimeout(r, 420));
         if (didWinByKill) {
           play.killCount = (play.killCount || 0) + enTeam.length;
+          if (Math.floor((play.minutes % 1440) / 60) < 6 || Math.floor((play.minutes % 1440) / 60) >= 18) {
+            play.nightKillCount = (play.nightKillCount || 0) + enTeam.length;
+          }
           if (play.me.weapon?.kind === '원거리') {
             play.rangedKillCount = (play.rangedKillCount || 0) + enTeam.length;
           }
@@ -4897,6 +5022,7 @@ async function openLiveMultiBattleModal(clash, mySide, opts = {}) {
   modalState.defending = false;
   modalState.ambush = Boolean(opts.ambush);
   modalState.sprayBonus = 0;
+  modalState.persuadeBonus = 0;
   if (opts.joinedLate) modalState.joinedLateMe = true;
 
   const curActor = initAliveQ.find(f => f.name === clash.activeActorName) || initAliveQ[0];
@@ -5080,7 +5206,7 @@ function renderMultiBattleUI() {
     const b = document.getElementById(id);
     if (b) { b.textContent = txt; b.disabled = dis; }
   };
-  const hasUsableBatItem = play.me.bag.some(i => ['heal', 'food', 'smoke', 'spray', 'repair', 'armor'].includes(i.type));
+  const hasUsableBatItem = play.me.bag.some(i => ['heal', 'food', 'smoke', 'spray', 'persuade', 'repair', 'armor'].includes(i.type));
   setBtn('mBtnAtk', `공격 (${hitP}%)`, modalState.busy);
   setBtn('mBtnDef', '방어', modalState.busy);
   setBtn('mBtnItem', '아이템', modalState.busy || !hasUsableBatItem);
@@ -5132,8 +5258,7 @@ async function runNpcTurnsIfHostInMultiBattle(clash, forceTakeControl = false) {
       const enemies = (actor.side === 'A' ? clash.sideB : clash.sideA).filter(f => f.hp > 0);
       if (!enemies.length) break;
       const victim = enemies[Math.floor(Math.random() * enemies.length)];
-      const npcWepAtk = actor.weaponAtk || 4;
-      const dmg = Math.max(2, npcWepAtk + Math.floor(Math.random() * 2) - 1);
+      const dmg = rollWeaponDamage(actor.weaponAtk || 3, getNpcStrBonus(actor.name));
       victim.hp = Math.max(0, victim.hp - dmg);
       if (victim.isNpc) {
         const vRow = play.players.find(p => String(p.id) === String(victim.id) || p.name === victim.name);
@@ -5368,7 +5493,8 @@ async function startBattleModal(targetId, opts = {}) {
   modalState.enemyTrait = npc ? npc.trait : (isPvp ? '유저' : '생존자');
   modalState.enemyHp = target.hp ?? MAX_HP;
   modalState.enemyMaxHp = MAX_HP;
-  modalState.enemyWeapon = npc ? `${npc.weapon} (공격 ${getNpcWeaponPower(target.name).atk})` : '무장 (유저)';
+  const targetWepPow = npc ? getNpcWeaponPower(target.name) : null;
+  modalState.enemyWeapon = targetWepPow ? `${targetWepPow.weaponName} (공격 ${targetWepPow.atk})` : '무장 (유저)';
   modalState.allyFighters = allyFighters;
   modalState.enemyAllyFighter = enemyAllyFighter;
   modalState.turnQueue = turnQueue;
@@ -5376,6 +5502,7 @@ async function startBattleModal(targetId, opts = {}) {
   modalState.defending = false;
   modalState.ambush = Boolean(opts.ambush);
   modalState.sprayBonus = 0;
+  modalState.persuadeBonus = 0;
   modalState.isPvp = false;
   modalState.isMultiBattle = false;
   modalState.myTurn = true;
@@ -5384,9 +5511,12 @@ async function startBattleModal(targetId, opts = {}) {
 
   const speedOrderTxt = turnQueue.map(t => `${t.name}(${t.joinedLate ? '후순위' : '민첩 ' + t.agi})`).join(' → ');
   const effInfo = getEffectiveWeaponDamage(c);
+  const wEffTag = (play.me.weapon?.statusEffect && (play.me.weapon?.statusChance || 0) > 0)
+    ? ` · ${Math.round(play.me.weapon.statusChance * 100)}% ${play.me.weapon.statusEffect}`
+    : '';
   const wInfo = play.me.weapon?.name && play.me.weapon.name !== '맨손'
-    ? `장착 무기: ${play.me.weapon.name} (기본 ${effInfo.baseAtk} + 근력보정 ${effInfo.strBonus}, ${play.me.weapon.kind})`
-    : `장착 무기: 맨손 (기본 1 + 근력보정 ${effInfo.strBonus} · 무기 장착 권장)`;
+    ? `장착 무기: ${play.me.weapon.name} (피해 ${effInfo.minDmg}~${effInfo.maxDmg} = 무기 ${weaponDamageRange(effInfo.baseAtk, 0).lo}~${effInfo.baseAtk} 중 랜덤 + 근력 ${effInfo.strBonus}, ${play.me.weapon.kind}${wEffTag})`
+    : `장착 무기: 맨손 (피해 ${effInfo.minDmg} = 기본 1 + 근력 ${effInfo.strBonus} · 무기 장착 권장)`;
 
   const mySafeAv = safeImgUrl(play.me.avatar);
   const myAvHtml = mySafeAv ? `<img src="${mySafeAv}" alt="">` : esc((c?.name || '실').slice(0, 1));
@@ -5513,7 +5643,7 @@ async function advanceSpeedTurnsUntilMyTurn() {
       if (af && af.hp > 0) {
         await new Promise(r => setTimeout(r, 320));
         if (modalState.mode !== 'battle') return;
-        const allyDmg = Math.max(2, Math.min(5, Math.round((af.weaponAtk || 4) * 0.62) + Math.floor(Math.random() * 2)));
+        const allyDmg = rollWeaponDamage(af.weaponAtk || 3, getNpcStrBonus(af.name));
         const roleTag = isLover ? '연인' : '동료';
         if (modalState.enemyAllyFighter && modalState.enemyAllyFighter.hp > 0 && Math.random() < 0.45) {
           modalState.enemyAllyFighter.hp = Math.max(0, modalState.enemyAllyFighter.hp - allyDmg);
@@ -5536,6 +5666,7 @@ async function advanceSpeedTurnsUntilMyTurn() {
             if (deadEnRow) { deadEnRow.alive = false; deadEnRow.hp = 0; }
             await sb.from('room_players').update({ hp: 0, alive: false }).eq('id', modalState.targetId);
             play.killCount = (play.killCount || 0) + 1;
+            if (Math.floor((play.minutes % 1440) / 60) < 6 || Math.floor((play.minutes % 1440) / 60) >= 18) play.nightKillCount = (play.nightKillCount || 0) + 1;
             const remCnt = Math.max(1, play.players.filter(p => p.alive).length);
             const killNews = `[속보] ${modalState.enemyName}이(가) ${af.name}(${c?.name || '실험체'} ${roleTag})에게 살해당했습니다. (생존 ${remCnt}명)`;
             sfx.deathAlert();
@@ -5565,7 +5696,18 @@ async function advanceSpeedTurnsUntilMyTurn() {
     } else if (curActor.role === 'enemy_ally' && modalState.enemyAllyFighter && modalState.enemyAllyFighter.hp > 0) {
       await new Promise(r => setTimeout(r, 320));
       if (modalState.mode !== 'battle') return;
-      let eAllyDmg = Math.max(2, Math.min(4, Math.round((modalState.enemyAllyFighter.weaponAtk || 4) * 0.58) + Math.floor(Math.random() * 2)));
+      const myAliveNow = 1 + (modalState.allyFighters || []).filter(a => a.hp > 0).length;
+      const enAliveNow = (modalState.enemyHp > 0 ? 1 : 0) + 1;
+      const outDodge = (myAliveNow === 1 && enAliveNow >= 2) ? 0.05 : 0;
+      const eAllyDodgeP = Math.max(0.03, Math.min(0.45, ((c?.agi || 1) - 1) * 0.05 + outDodge));
+      if (Math.random() < eAllyDodgeP) {
+        sfx.flee();
+        appendModalBattleLog(`[적 동료 ${modalState.enemyAllyFighter.name}] 협공을 재빨리 피했다!`);
+        renderModalBattleHp();
+        modalState.turnIdx++;
+        continue;
+      }
+      let eAllyDmg = rollWeaponDamage(modalState.enemyAllyFighter.weaponAtk || 3, getNpcStrBonus(modalState.enemyAllyFighter.name));
       if ((play.me.shield || 0) > 0) {
         play.me.shield--;
         eAllyDmg = Math.max(0, eAllyDmg - 2);
@@ -5642,7 +5784,7 @@ function renderModalBattleHp() {
     const b = document.getElementById(id);
     if (b) { b.textContent = txt; b.disabled = dis; }
   };
-  const hasUsableBatItem = play.me.bag.some(i => ['heal', 'food', 'smoke', 'spray', 'repair', 'armor'].includes(i.type));
+  const hasUsableBatItem = play.me.bag.some(i => ['heal', 'food', 'smoke', 'spray', 'persuade', 'repair', 'armor'].includes(i.type));
   setBtn('mBtnAtk', `공격 (${hitP}%)`, modalState.busy);
   setBtn('mBtnDef', '방어', modalState.busy);
   setBtn('mBtnItem', '아이템', modalState.busy || !hasUsableBatItem);
@@ -5661,7 +5803,7 @@ async function mEnemyTurn(singleStep = true) {
     if (modalState.mode !== 'battle') return;
     const targetAlly = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
     const enWepPow = getNpcWeaponPower(modalState.enemyName);
-    const dmg = Math.max(2, Math.min(5, Math.round(enWepPow.atk * 0.62) + Math.floor(Math.random() * 2)));
+    const dmg = rollWeaponDamage(enWepPow.atk || 3, getNpcStrBonus(modalState.enemyName));
     targetAlly.hp = Math.max(0, targetAlly.hp - dmg);
     const st = getNpcState(targetAlly.name);
     if (st) st.hp = targetAlly.hp;
@@ -5716,7 +5858,7 @@ async function mEnemyTurn(singleStep = true) {
   }
 
   const enWep = getNpcWeaponPower(modalState.enemyName);
-  let dmg = Math.max(2, Math.min(5, Math.round(enWep.atk * 0.62) + Math.floor(Math.random() * 2)));
+  let dmg = rollWeaponDamage(enWep.atk || 3, getNpcStrBonus(modalState.enemyName));
   if ((play.me.shield || 0) > 0) {
     play.me.shield--;
     dmg = Math.max(0, dmg - 2);
@@ -5763,6 +5905,7 @@ async function mEnemyTurn(singleStep = true) {
       if (deadEnRow) { deadEnRow.alive = false; deadEnRow.hp = 0; }
       await sb.from('room_players').update({ hp: 0, alive: false }).eq('id', modalState.targetId);
       play.killCount = (play.killCount || 0) + 1;
+      if (Math.floor((play.minutes % 1440) / 60) < 6 || Math.floor((play.minutes % 1440) / 60) >= 18) play.nightKillCount = (play.nightKillCount || 0) + 1;
       if (modalState.enemyAllyFighter && modalState.enemyAllyFighter.hp > 0) {
         swapSoloEnemyTarget(true);
       } else {
@@ -5840,6 +5983,9 @@ async function mBattleCmd(cmd) {
     }
 
     if (cmd === 'atk') {
+      if (play.me.weapon && play.me.weapon.name && play.me.weapon.name !== '맨손') {
+        play.usedWeaponInCombat = true;
+      }
       sfx.attack();
       triggerBattleShake();
       if (res.dura_used) {
@@ -5891,6 +6037,7 @@ async function mBattleCmd(cmd) {
     const dmg = eff.dmg;
     const wObj = play.me.weapon;
     const wName = wObj?.name || '맨손';
+    if (wName !== '맨손') play.usedWeaponInCombat = true;
 
     const duraRes = consumeEquippedWeaponDurability(c);
     if (duraRes.broke) {
@@ -5919,6 +6066,7 @@ async function mBattleCmd(cmd) {
       if (deadEnRow) { deadEnRow.alive = false; deadEnRow.hp = 0; }
       await sb.from('room_players').update({ hp: 0, alive: false }).eq('id', modalState.targetId);
       play.killCount = (play.killCount || 0) + 1;
+      if (Math.floor((play.minutes % 1440) / 60) < 6 || Math.floor((play.minutes % 1440) / 60) >= 18) play.nightKillCount = (play.nightKillCount || 0) + 1;
       if (wObj?.kind === '원거리') play.rangedKillCount = (play.rangedKillCount || 0) + 1;
       const killerName = c?.name || '실험체';
       const remCnt = Math.max(1, play.players.filter(p => p.alive).length);
@@ -5992,7 +6140,7 @@ function openBattleItemPicker() {
   if (!picker) return;
   const usable = play.me.bag
     .map((it, idx) => ({ it, idx }))
-    .filter(x => ['heal', 'food', 'smoke', 'spray', 'repair', 'armor'].includes(x.it.type));
+    .filter(x => ['heal', 'food', 'smoke', 'spray', 'persuade', 'repair', 'armor'].includes(x.it.type));
 
   if (!usable.length) {
     picker.style.display = 'block';
@@ -6080,6 +6228,24 @@ async function confirmUseBattleItem(bagIdx) {
       return;
     }
 
+    if (usedType === 'persuade') {
+      modalState.persuadeBonus = 0.40;
+      it.uses = (it.uses ?? 2) - 1;
+      play.itemUseCount = (play.itemUseCount || 0) + 1;
+      if (it.uses <= 0) play.me.bag.splice(bagIdx, 1);
+      else it.desc = `전투 중 사용 시 설득 성공률 +40% (${it.uses}회)`;
+      await syncMyCombatStateToDb();
+      const res = await callServerRpc('rpc_battle_action', {
+        p_battle_id: modalState.battleId,
+        p_actor_id: String(play.pid || ''),
+        p_cmd: 'item',
+        p_target_id: null,
+        p_extra: { itemType: 'persuade', itemName: usedName, day: play.day }
+      });
+      if (res?.battle) await applyServerBattleUpdate(res.battle, true);
+      return;
+    }
+
     await useBagItem(bagIdx);
     const res = await callServerRpc('rpc_battle_action', {
       p_battle_id: modalState.battleId,
@@ -6116,6 +6282,19 @@ async function confirmUseBattleItem(bagIdx) {
     if (it.uses <= 0) play.me.bag.splice(bagIdx, 1);
     else it.desc = `전투 중 사용 시 도주 성공률 +45% (${it.uses}회)`;
     appendModalBattleLog(`'${usedName}'을(를) 분사해 상대 시야를 가렸다! (도주 성공률 +45%)`);
+    renderModalBattleHp();
+    modalState.turnIdx++;
+    await advanceSpeedTurnsUntilMyTurn();
+    return;
+  }
+
+  if (usedType === 'persuade') {
+    modalState.persuadeBonus = 0.40;
+    it.uses = (it.uses ?? 2) - 1;
+    play.itemUseCount = (play.itemUseCount || 0) + 1;
+    if (it.uses <= 0) play.me.bag.splice(bagIdx, 1);
+    else it.desc = `전투 중 사용 시 설득 성공률 +40% (${it.uses}회)`;
+    appendModalBattleLog(`'${usedName}'을(를) 내밀며 진심을 호소했다! (설득 성공률 +40%)`);
     renderModalBattleHp();
     modalState.turnIdx++;
     await advanceSpeedTurnsUntilMyTurn();
@@ -6189,8 +6368,14 @@ function openLootModal(enemyName) {
         ensureItemUid({ ...normalPool[Math.floor(Math.random() * normalPool.length)] }),
         ensureItemUid({ ...normalPool[Math.floor(Math.random() * normalPool.length)] })
       ];
+  modalState.lootOriginUids = new Set(modalState.lootItems.map(it => it.uid));
   if (!st.isHuman) st.bag = [];
   renderLootModal(enemyName);
+}
+
+function getLootTakenCount() {
+  if (!modalState.lootOriginUids) return modalState.lootTakenCount || 0;
+  return (play.me.bag || []).filter(it => it && modalState.lootOriginUids.has(it.uid)).length;
 }
 
 function renderLootModal(enemyName) {
@@ -6200,15 +6385,24 @@ function renderLootModal(enemyName) {
     return `${it.name}${sub}`;
   };
   const takeMax = modalState.lootTakeMax ?? 2;
-  const takenCnt = modalState.lootTakenCount || 0;
+  const takenCnt = getLootTakenCount();
+  modalState.lootTakenCount = takenCnt;
   const limitReached = takenCnt >= takeMax;
   const limitLabel = takeMax < 99 ? ` (최대 ${takeMax}개 · ${takenCnt}/${takeMax})` : '';
 
   const myHtml = play.me.bag.length
-    ? play.me.bag.map((it, i) => `<div class="loot-slot" onclick="moveItemBagToLoot(${i})"><span>${esc(fmtLootTag(it))}</span><span>→</span></div>`).join('')
+    ? play.me.bag.map((it, i) => {
+        const isPickedLoot = modalState.lootOriginUids?.has(it.uid);
+        const tagPrefix = isPickedLoot ? '[전리품] ' : '';
+        return `<div class="loot-slot" onclick="moveItemBagToLoot(${i})"><span>${tagPrefix}${esc(fmtLootTag(it))}</span><span>→</span></div>`;
+      }).join('')
     : `<div style="font-size:11px;color:#555;">비어 있음</div>`;
   const enHtml = modalState.lootItems.length
-    ? modalState.lootItems.map((it, i) => `<div class="loot-slot" style="${limitReached ? 'opacity:0.45;cursor:not-allowed;' : ''}" onclick="takeLootItem(${i}, '${jsArg(enemyName)}')"><span>←</span><span>${esc(fmtLootTag(it))}</span></div>`).join('')
+    ? modalState.lootItems.map((it, i) => {
+        const isEnemyOrigin = modalState.lootOriginUids?.has(it.uid);
+        const blocked = limitReached && isEnemyOrigin;
+        return `<div class="loot-slot" style="${blocked ? 'opacity:0.45;cursor:not-allowed;' : ''}" onclick="takeLootItem(${i}, '${jsArg(enemyName)}')"><span>←</span><span>${esc(fmtLootTag(it))}</span></div>`;
+      }).join('')
     : `<div style="font-size:11px;color:#555;">남은 물건 없음</div>`;
 
   openCenterModal(`
@@ -6223,19 +6417,21 @@ function renderLootModal(enemyName) {
         ${enHtml}
       </div>
     </div>
-    ${limitReached ? `<div style="font-size:11px;color:#3d382d;text-align:center;margin-bottom:6px;">전리품은 최대 ${takeMax}개까지만 챙길 수 있습니다.</div>` : ''}
+    ${limitReached ? `<div style="font-size:11px;color:#3d382d;text-align:center;margin-bottom:6px;">전리품은 최대 ${takeMax}개까지 챙길 수 있습니다. 내 가방의 [전리품]을 클릭하면 취소하고 다시 고를 수 있습니다.</div>` : ''}
     <button type="button" class="modal-act-btn" style="width:100%;" onclick="finishLootAndCheckWin('${jsArg(enemyName)}')">다 챙겼다 · 자리를 떠난다</button>`);
 }
 
 function takeLootItem(idx, enemyName) {
   const takeMax = modalState.lootTakeMax ?? 2;
-  if ((modalState.lootTakenCount || 0) >= takeMax) return;
+  const cand = modalState.lootItems[idx];
+  if (!cand) return;
+  const isEnemyOrigin = modalState.lootOriginUids?.has(cand.uid);
+  if (isEnemyOrigin && getLootTakenCount() >= takeMax) return;
   if (play.me.bag.length >= play.me.maxBag) return;
   const it = modalState.lootItems.splice(idx, 1)[0];
   if (it) {
     play.me.bag.push(ensureItemUid(it));
-    play.itemGainCount = (play.itemGainCount || 0) + 1;
-    modalState.lootTakenCount = (modalState.lootTakenCount || 0) + 1;
+    modalState.lootTakenCount = getLootTakenCount();
   }
   renderLootModal(enemyName);
 }
@@ -6245,17 +6441,24 @@ function moveItemBagToLoot(idx) {
   if (it) {
     unequipWeaponIfRemoved(it);
     modalState.lootItems.push(it);
+    modalState.lootTakenCount = getLootTakenCount();
   }
   renderLootModal(modalState.enemyName);
 }
 
 async function finishLootAndCheckWin(enemyName) {
+  const finalTaken = getLootTakenCount();
+  if (finalTaken > 0) {
+    play.itemGainCount = (play.itemGainCount || 0) + finalTaken;
+  }
+  modalState.lootOriginUids = null;
   if (modalState.lootItems.length > 0) {
     if (!zoneDroppedItems[play.me.zone]) zoneDroppedItems[play.me.zone] = [];
     zoneDroppedItems[play.me.zone].push(...modalState.lootItems);
     modalState.lootItems = [];
   }
   closeCenterModal();
+  await broadcastMyStateSync();
   await appendGameLog(`[${fmtClock()}] ${enemyName}과의 교전을 마치고 전리품을 정리했다.`, true);
   refreshGameUI();
 }
@@ -6285,13 +6488,13 @@ function setMarqueeAlert(msg) {
   if (!box || !trk) return;
   box.classList.add('alert-mode');
   const unit = `★ ${msg} ★     `;
-  const half = unit.repeat(4);
-  trk.textContent = half + half;
+  const half = unit.repeat(4).trimEnd();
+  trk.innerHTML = `<span>${esc(half)}</span><span>${esc(half)}</span>`;
   if (marqueeAlertTimer) clearTimeout(marqueeAlertTimer);
   marqueeAlertTimer = setTimeout(() => {
     box.classList.remove('alert-mode');
-    const idleHalf = '■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式 ';
-    trk.textContent = idleHalf + idleHalf;
+    const idleHalf = '■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式';
+    trk.innerHTML = `<span>${idleHalf}</span><span>${idleHalf}</span>`;
   }, 14000);
 }
 
@@ -6608,6 +6811,30 @@ function startGameLoops() {
       if (play.me.alive && play.day >= 3 && curPhase === 'day') {
         play.reachedDay3Dawn = true;
       }
+      if (play.me.alive && (play.day >= 3 || (play.day === 2 && curPhase === 'night')) && (play.me.allies || []).length > 0) {
+        play.reachedDay2NightWithAlly = true;
+      }
+
+      // NPC 야간 수면 진행 (일반 NPC는 높은 확률로 3시간 채워 수면 · 동료 NPC는 유저가 직접 재우고 깨워 관리)
+      if (curPhase === 'night') {
+        for (const npc of (play.players || []).filter(p => p.is_npc && p.alive)) {
+          const st = getNpcState(npc.name);
+          if (!st) continue;
+          const isAllyNpc = isAnyHumanAlly(npc.name);
+          if (st.sleeping) {
+            st.sleepMinutes = (st.sleepMinutes || 0) + minGain;
+            if (st.sleepMinutes >= 180) {
+              if (st.condition === '피로') st.condition = '양호';
+              if (!isAllyNpc) st.sleeping = false;
+            }
+          } else if (!isAllyNpc && !inBattlePlayersSet.has(npc.name) && (st.sleepMinutes || 0) < 180) {
+            // 일반 NPC는 밤에 매우 높은 확률로 잠들어 3시간 수면을 채움
+            if (Math.random() < 0.045) {
+              st.sleeping = true;
+            }
+          }
+        }
+      }
 
       if (curPhase !== lastDayPhase) {
         const prevPhase = lastDayPhase;
@@ -6616,6 +6843,10 @@ function startGameLoops() {
         bgm.setMode(curPhase);
         if (curPhase === 'night') {
           play.nightSleepMinutes = 0;
+          for (const npc of (play.players || []).filter(p => p.is_npc && p.alive)) {
+            const st = getNpcState(npc.name);
+            if (st) st.sleepMinutes = 0;
+          }
           await appendGameLog(`[${fmtClock()}] 밤이 찾아왔다. 아침이 오기 전까지 3시간 수면이 필요하다.`, true);
           if (play.day >= 2 && !day2SupplyTriggered) {
             await triggerDay2NightSupplyDrop();
@@ -6630,6 +6861,20 @@ function startGameLoops() {
               await appendGameLog(`[${fmtClock()}] 밤 3시간 수면을 채워 '피로'가 풀렸다.`, true);
             }
             await broadcastMyStateSync();
+          }
+          const roleLblDawn = play.gameMode === 'lover' ? '연인' : '동료';
+          for (const npc of (play.players || []).filter(p => p.is_npc && p.alive)) {
+            const st = getNpcState(npc.name);
+            if (!st) continue;
+            if ((st.sleepMinutes || 0) < 180) {
+              st.condition = '피로';
+              if ((play.me.allies || []).includes(npc.name)) {
+                await appendGameLog(`[${fmtClock()}] ${roleLblDawn} ${npc.name}이(가) 밤 수면 3시간을 채우지 못해 '피로' 상태가 되었다!`, true);
+              }
+            } else if (st.condition === '피로') {
+              st.condition = '양호';
+            }
+            st.sleeping = false;
           }
           watchOvernight = false;
           guardState = { myGuard: null, guardingFor: null };
@@ -6765,12 +7010,20 @@ function startGameLoops() {
             : safe[Math.floor(Math.random() * safe.length)].id;
           fleeingNpc.zone = dest;
           await sb.from('room_players').update({ zone: dest }).eq('id', fleeingNpc.id);
+          const fleeingPairName = getNpcAllyPairName(fleeingNpc.name);
+          if (fleeingPairName) {
+            const pairRow = aliveNpcs.find(p => p.name === fleeingPairName && !isAnyHumanAlly(p.name) && !inBattlePlayersSet.has(p.name));
+            if (pairRow) {
+              pairRow.zone = dest;
+              await sb.from('room_players').update({ zone: dest }).eq('id', pairRow.id);
+            }
+          }
         }
 
         const npcMoveProb = play.day === 1 ? 0.14 : (lateGame ? 0.28 : 0.20);
         if (aliveNpcs.length && safe.length > 0 && Math.random() < npcMoveProb) {
           const npc = aliveNpcs[Math.floor(Math.random() * aliveNpcs.length)];
-          if (!isAnyHumanAlly(npc.name) && !inBattlePlayersSet.has(npc.name)) {
+          if (!isAnyHumanAlly(npc.name) && !inBattlePlayersSet.has(npc.name) && !getNpcState(npc.name)?.sleeping) {
             const zObj = ISLAND_ZONES.find(z => z.id === npc.zone);
             const adjSafe = (zObj?.edges || []).filter(eid => safe.some(sz => sz.id === eid));
             let dest = (adjSafe.length && Math.random() < 0.75)
@@ -7289,6 +7542,7 @@ function pickZoneLootItem(zoneId) {
   if (['downtown', 'dorm', 'warehouse'].includes(zoneId)) nameList.push('고열량 초코바', '호신용 스프레이');
   if (['power', 'ruins', 'warehouse'].includes(zoneId)) nameList.push('수제 방패', '비상 무전기');
   if (['lighthouse', 'lab', 'clinic'].includes(zoneId)) nameList.push('비상 무전기', '호신용 스프레이');
+  if (['old_school', 'dorm', 'downtown', 'shrine', 'greenhouse'].includes(zoneId)) nameList.push('호소문');
 
   const weighted = [];
   nameList.forEach(nm => {
@@ -7776,7 +8030,7 @@ async function useBagItem(idx) {
   const c = getPickedChar();
   const str = c ? (c.str || 1) : 1;
 
-  if (it.type === 'gear' || it.type === 'smoke' || it.type === 'spray') {
+  if (it.type === 'gear' || it.type === 'smoke' || it.type === 'spray' || it.type === 'persuade') {
     await appendGameLog(`[${fmtClock()}] '${it.name}'은(는) ${it.type === 'gear' ? '가방에 휴대 중이면 자동 적용된다.' : '전투 중 [아이템] 메뉴에서 사용할 수 있다.'}`, true);
     return;
   }
@@ -7841,8 +8095,8 @@ async function useBagItem(idx) {
     play.itemUseCount = (play.itemUseCount || 0) + 1;
   } else if (it.type === 'weapon') {
     ensureItemUid(it);
-    const strBonus = Math.floor((str - 1) * 0.5);
-    const baseAtk = it.atk || 4;
+    const strBonus = getStrBonus(str);
+    const baseAtk = it.atk || 2;
     play.me.weapon = {
       name: it.name,
       baseAtk,
@@ -7855,7 +8109,8 @@ async function useBagItem(idx) {
       uid: it.uid
     };
     play.everEquippedWeapon = true;
-    await appendGameLog(`[${fmtClock()}] '${it.name}' 장착 (기본 ${baseAtk}+근력 ${strBonus}, 내구 ${play.me.weapon.dura}/${play.me.weapon.maxDura})`);
+    const effTag = (it.statusEffect && (it.statusChance || 0) > 0) ? `, ${Math.round(it.statusChance * 100)}% ${it.statusEffect}` : '';
+    await appendGameLog(`[${fmtClock()}] '${it.name}' 장착 (피해 ${weaponDamageRange(baseAtk, strBonus).lo}~${weaponDamageRange(baseAtk, strBonus).hi} = 무기 ${weaponDamageRange(baseAtk, 0).lo}~${baseAtk}+근력 ${strBonus}${effTag}, 내구 ${play.me.weapon.dura}/${play.me.weapon.maxDura})`);
   } else if (it.type === 'repair') {
     if (!play.me.weapon || play.me.weapon.name === '맨손' || play.me.weapon.dura == null) {
       await appendGameLog(`[${fmtClock()}] 수리할 무기를 먼저 장착해야 한다.`, true);
@@ -7869,7 +8124,7 @@ async function useBagItem(idx) {
       : play.me.bag.find(b => b.type === 'weapon' && b.name === play.me.weapon.name);
     if (wBagItem) {
       wBagItem.dura = play.me.weapon.dura;
-      wBagItem.desc = `공격력 ${wBagItem.atk || play.me.weapon.baseAtk} (${wBagItem.kind || play.me.weapon.kind || '근접'}) · 내구 ${play.me.weapon.dura}/${play.me.weapon.maxDura}`;
+      wBagItem.desc = formatWeaponDesc({ ...wBagItem, dura: play.me.weapon.dura, maxDura: play.me.weapon.maxDura });
     }
     play.me.bag.splice(idx, 1);
     play.itemUseCount = (play.itemUseCount || 0) + 1;
@@ -8080,48 +8335,64 @@ function evaluateUnlockedTitleIds(rankNum, isWin, finalCause, nextPlays, nextWin
   const cause = String(finalCause || play.deathReason || '');
   const kills = play.killCount || 0;
   const combats = play.combatCount || 0;
+  const searches = play.searchCount || 0;
+  const itemUses = play.itemUseCount || 0;
   const moves = play.moveCount || 0;
   const socials = play.socialCount || 0;
   const distinctSocials = Array.isArray(play.socialTargets) ? play.socialTargets.length : 0;
   const allies = play.allyCount || 0;
   const hpNow = Number(play.me.hp ?? 0);
   const maxHpNow = Number(play.me.maxHp ?? MAX_HP);
+  const hungerNow = Number(play.me.hunger ?? 100);
   const activeConds = (play.me.conditions || []).filter(cn => cn && cn !== '양호');
   const maxAffHearts = Math.max(0, ...Object.values(affinityMap || {}).map(Number));
 
-  // 공개 칭호 판정
+  // 공개 칭호 판정 (24종)
   if (isWin && play.gameMode !== 'lover' && !play.escapeRouteWon) earned.push('first_survivor');
   if (isWin && play.gameMode === 'lover' && !play.escapeRouteWon) earned.push('lover_pair_win');
   if (isWin && allies === 0 && (play.me.allies || []).length === 0) earned.push('lone_wolf');
+  if (rankNum <= 3) earned.push('top_three');
   if (play.reachedDay3Dawn || (play.day >= 3 && Math.floor((play.minutes % 1440) / 60) >= 6)) earned.push('dawn_watcher');
+  if (kills >= 1) earned.push('first_blood');
   if (kills >= 4) earned.push('blood_class');
   if (kills >= 7) earned.push('island_predator');
   if ((play.rangedKillCount || 0) >= 2) earned.push('sniper');
   if (maxAffHearts >= 5) earned.push('eternal_vow');
+  if (play.reachedDay2NightWithAlly) earned.push('loyal_bond');
   if ((play.rescueCount || 0) >= 2) earned.push('savior');
   if ((play.careCount || 0) >= 3) earned.push('devotion');
   if (distinctSocials >= 6 && socials >= 15) earned.push('social_butterfly');
+  if (searches >= 15) earned.push('treasure_seeker');
+  if (itemUses >= 8) earned.push('field_medic');
   if (play.supplyClaimed) earned.push('supply_hunter');
   if ((play.fishCount || 0) >= 3) earned.push('angler');
   if (play.nightGuardBlocked) earned.push('night_watch');
   if (moves >= 18) earned.push('wanderer');
   if ((play.fleeCount || 0) >= 5 && rankNum <= 5) earned.push('escape_artist');
+  if (nextPlays >= 5) earned.push('chronicler');
   if (nextPlays >= 10) earned.push('veteran');
   if (nextWins >= 5) earned.push('win_streak_5');
 
-  // 히든 칭호 판정
+  // 히든 칭호 판정 (26종)
   if (isWin && hpNow === 1) earned.push('hp1_miracle');
   if (isWin && hpNow >= maxHpNow) earned.push('perfect_hp_win');
   if (isWin && kills === 0) earned.push('bloodless_hand');
   if (isWin && kills === 0 && combats === 0) earned.push('untouchable_zero');
   if (isWin && kills >= 5 && (play.me.allies || []).length === 0) earned.push('red_graduation');
-  if (isWin && !play.everEquippedWeapon) earned.push('barehand_miracle');
+  if (isWin && combats >= 5) earned.push('iron_wall');
+  if ((play.nightKillCount || 0) >= 2) earned.push('night_stalker');
+  if (isWin && !play.usedWeaponInCombat) earned.push('barehand_miracle');
   if (play.wonOutnumbered) earned.push('one_vs_many');
   if (isWin && activeConds.length >= 2) earned.push('hell_returner');
   if (isWin && (play.totalSleepTicks || 0) === 0) earned.push('no_sleep_win');
-  if ((play.mineKillCount || 0) >= 2) earned.push('mine_master');
+  if (isWin && hungerNow >= 90) earned.push('last_meal');
+  if (isWin && hungerNow <= 15) earned.push('starving_victor');
+  if ((play.mineKillCount || 0) >= 1) earned.push('mine_master');
   if (play.usedUnilateralBreak && (isWin || cause.includes('고독한 신부'))) earned.push('betrayer_crown');
+  if (isWin && play.gameMode === 'lover' && !play.escapeRouteWon && play.brokeInitialPartner) earned.push('heartbreaker');
+  if (!isWin && cause.includes('고독한 신부')) earned.push('solo_lover_end');
   if (cause.includes('비익련리') || cause.includes('동반 자결')) earned.push('falling_stars');
+  if (!isWin && cause.includes('자결') && !cause.includes('비익련리') && !cause.includes('동반 자결')) earned.push('self_end');
   if (play.escapeRouteWon === 'boat') earned.push('escape_boat');
   if (play.escapeRouteWon === 'hack') earned.push('escape_hack');
   if (play.escapeRouteWon === 'flare') earned.push('escape_flare');
@@ -8254,7 +8525,7 @@ function openResultReport(cause, rankNum) {
   // 1. 순위 및 생존 기간 평가
   if (finalRank === 1) {
     comments.push(isLover
-      ? `제 57회 연인식의 최종 생존 쌍으로 기록되며 지옥 같은 섬의 문을 함께 열었다.`
+      ? `제 57회 연인식의 최후의 연인으로 기록되며 지옥 같은 섬의 문을 함께 열었다.`
       : `제 57회 성인식의 최후의 1인으로 살아남아 압도적인 생존력을 증명했다.`);
   } else if (finalRank <= 3) {
     comments.push(`${play.day}일차(${mm}분 ${ss}초)까지 최후반부 접전을 버텨내며 최상위권(${finalRank}위)에 올랐으나 우승 문턱에서 아쉽게 발걸음을 멈췄다.`);
@@ -8363,11 +8634,10 @@ function openResultReport(cause, rankNum) {
       <strong>[사후 분석 총평]</strong> ${esc(finalComment)}
     </div>
     <input type="text" class="txt-input" id="reportMemoIn" placeholder="한줄 소감을 남기세요 (선택)" maxlength="60" style="margin-bottom:8px;">
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px;">
-      <button type="button" class="btn-navy" style="width:100%;font-weight:bold;font-size:12px;" onclick="exportTistoryHtmlLog(true)">로그 출력 (사망자 포함)</button>
-      <button type="button" class="btn-navy" style="width:100%;font-weight:bold;font-size:12px;" onclick="exportTistoryHtmlLog(false)">로그 출력 (사망자 제외)</button>
-    </div>
-    <button type="button" class="btn-ivory" style="width:100%;" onclick="closeReportToLobby()">다음 시뮬레이션으로 ▶</button>`;
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <button type="button" class="btn-navy" style="width:100%;font-weight:bold;" onclick="exportTistoryHtmlLog()">로그 출력하기 (HTML)</button>
+      <button type="button" class="btn-ivory" style="width:100%;" onclick="closeReportToLobby()">다음 시뮬레이션으로 ▶</button>
+    </div>`;
 
   document.getElementById('reportModal').classList.add('open');
   requestAnimationFrame(() => {
@@ -8375,14 +8645,13 @@ function openResultReport(cause, rankNum) {
   });
 }
 
-function exportTistoryHtmlLog(includeGhost = true) {
+function exportTistoryHtmlLog() {
   const payload = lastExportReportPayload || {};
   const cause = payload.cause || '실험 종료';
   const rankNum = payload.rankNum || 1;
   const grade = payload.grade || 'B';
   const totalScore = payload.totalScore || 0;
   const finalComment = payload.finalComment || '';
-  const withGhost = includeGhost !== false;
 
   const c = getPickedChar();
   if (!c) return;
@@ -8390,12 +8659,11 @@ function exportTistoryHtmlLog(includeGhost = true) {
   const nowDate = new Date().toLocaleString('ko-KR');
   const rawLogs = Array.isArray(fullSessionChatLog) ? fullSessionChatLog : [];
   const isGhostEntry = (item) => Boolean(item && (item.isGhost || String(item.sender || '').startsWith('[사망]')));
-  const filteredLogs = withGhost ? rawLogs : rawLogs.filter(item => !isGhostEntry(item));
   const isMono = currentUiTheme === 'mono';
 
   const zoneGroups = new Map();
   const ghostLogs = [];
-  filteredLogs.forEach(item => {
+  rawLogs.forEach(item => {
     if (isGhostEntry(item)) {
       ghostLogs.push(item);
       return;
@@ -8404,7 +8672,7 @@ function exportTistoryHtmlLog(includeGhost = true) {
     if (!zoneGroups.has(zKey)) zoneGroups.set(zKey, []);
     zoneGroups.get(zKey).push(item);
   });
-  if (withGhost && ghostLogs.length > 0) {
+  if (ghostLogs.length > 0) {
     zoneGroups.set('사망자 대화', ghostLogs);
   }
 
@@ -8441,9 +8709,6 @@ function exportTistoryHtmlLog(includeGhost = true) {
         </section>`;
     });
   }
-
-  const modeLabel = withGhost ? '사망자 대화 포함' : '사망자 대화 제외';
-  const modeFileTag = withGhost ? '사망자포함' : '사망자제외';
 
   const themeCss = isMono ? `
     body { background: #E0E0DE; color: #2D2D2D; }
@@ -8490,7 +8755,7 @@ function exportTistoryHtmlLog(includeGhost = true) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<title>戀人式 기록부 — ${esc(c.name)} (제 ${c.plays || 1}회 · ${esc(modeLabel)})</title>
+<title>戀人式 기록부 — ${esc(c.name)} (제 ${c.plays || 1}회)</title>
 <style>
   @import url('https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css');
   @font-face {
@@ -8530,7 +8795,7 @@ function exportTistoryHtmlLog(includeGhost = true) {
   <header class="doc-header">
     <div>
       <div class="doc-title-main">戀人式 · 實驗現場 대화 기록부</div>
-      <div class="doc-sub">제 57 회 시뮬레이션 아카이브 · ${esc(modeLabel)} · ${esc(nowDate)}</div>
+      <div class="doc-sub">제 57 회 시뮬레이션 아카이브 · ${esc(nowDate)}</div>
     </div>
     <div class="doc-stamp">최종 ${rankNum}위 · 등급 ${esc(grade)} (${totalScore}점)</div>
   </header>
@@ -8544,7 +8809,7 @@ function exportTistoryHtmlLog(includeGhost = true) {
     <div><strong>[사후 분석 총평]</strong> ${esc(finalComment)}</div>
     ${memo ? `<div style="margin-top:6px;font-weight:bold;">[실험체 한줄 소감] "${esc(memo)}"</div>` : ''}
   </div>
-  <div class="section-bar"><span>■ 구역별 현장 대화 아카이브 (${esc(modeLabel)})</span><span>총 ${zoneGroups.size}개 섹션 · ${filteredLogs.length}건</span></div>
+  <div class="section-bar"><span>■ 구역별 현장 대화 아카이브</span><span>총 ${zoneGroups.size}개 섹션 · ${rawLogs.length}건</span></div>
   ${zonesSectionHtml}
 </div>
 </body>
@@ -8554,7 +8819,7 @@ function exportTistoryHtmlLog(includeGhost = true) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `연인식_${c.name}_${c.plays || 1}회차_기록부_${modeFileTag}.html`;
+  a.download = `연인식_${c.name}_${c.plays || 1}회차_장소별기록부.html`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -8718,7 +8983,7 @@ async function playLoverPairWinEnding(partnerName) {
   await recordCharResult(1, true);
   const c = getPickedChar();
   startCutscene([
-    { visual: `<div style="font-size:22px;">【 戀人式 · 최후의 한 쌍 】</div>`, text: `섬에는 <strong>${esc(c?.name || '당신')}</strong>과(와) <strong>${esc(partnerName)}</strong> 단 두 사람만이 남았다.` },
+    { visual: `<div style="font-size:22px;">【 戀人式 · 최후의 연인 】</div>`, text: `섬에는 <strong>${esc(c?.name || '당신')}</strong>과(와) <strong>${esc(partnerName)}</strong> 단 두 사람만이 남았다.` },
     { visual: `<div style="font-size:20px;font-weight:bold;">공동 우승 : ${esc(c?.name || '당신')} & ${esc(partnerName)}</div>`, text: `제 57회 연인식 종료. 두 사람은 서로의 손을 맞잡은 채 함께 걸어 나갔다.` }
   ], async () => {
     await finishAndCleanupRoom('연인식 공동 우승', play.deathReason, 1, true);
@@ -9026,6 +9291,7 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   let resolvedDurMin = isSolo ? 35 : Number(opts.durationMin || waitRoom.durationMin || 35);
   let resolvedPairs = opts.loverPairs || null;
   let resolvedZones = opts.loverZones || null;
+  let resolvedNpcAlliances = Array.isArray(opts.npcAlliances) ? opts.npcAlliances : null;
 
   if (!isSolo && code) {
     const { data: rRow } = await sb.from('rooms').select('banned_zones').eq('code', code).maybeSingle();
@@ -9036,6 +9302,7 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
       resolvedDurMin = Number(savedOpt.durationMin || resolvedDurMin);
       if (savedOpt.loverPairs) resolvedPairs = savedOpt.loverPairs;
       if (savedOpt.loverZones) resolvedZones = savedOpt.loverZones;
+      if (Array.isArray(savedOpt.npcAlliances)) resolvedNpcAlliances = savedOpt.npcAlliances;
     }
   }
 
@@ -9087,6 +9354,7 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   play.socialCount = 0;
   play.allyCount = 0;
   play.rangedKillCount = 0;
+  play.nightKillCount = 0;
   play.rescueCount = 0;
   play.careCount = 0;
   play.socialTargets = [];
@@ -9095,7 +9363,9 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   play.nightGuardBlocked = false;
   play.fleeCount = 0;
   play.reachedDay3Dawn = false;
+  play.reachedDay2NightWithAlly = false;
   play.everEquippedWeapon = false;
+  play.usedWeaponInCombat = false;
   play.wonOutnumbered = false;
   play.totalSleepTicks = 0;
   play.mineKillCount = 0;
@@ -9114,7 +9384,7 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
     starterUtil
   ];
 
-  const strBonus = Math.floor(Math.max(0, (c.str || 1) - 1) * 0.5);
+  const strBonus = getStrBonus(c.str || 1);
   play.me = {
     hp: MAX_HP, maxHp: MAX_HP,
     hunger: 100,
@@ -9148,17 +9418,18 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   document.getElementById('refCodeInfo').innerHTML = `방 코드: <strong>${esc(code)}</strong> <button type="button" class="ref-mini-btn" onclick="copyRoomCode()" style="margin-left:3px;">복사</button> · ${play.isSolo ? '솔로 ' + modeStripLabel : '멀티 ' + modeStripLabel + ' (서버 동기화)'}`;
 
   const initCombatState = buildMyCombatStatePayload();
+  const eqTitleNow = getEquippedTitleText(c) || '';
   if (opts.existingPid) {
     play.pid = opts.existingPid;
     await sb.from('room_players').update({
       zone: startZone, hp: MAX_HP, alive: true,
-      stats: { str: c.str, agi: c.agi, luk: c.luk, dex: c.dex, avatar: c.avatar_data || null },
+      stats: { str: c.str, agi: c.agi, luk: c.luk, dex: c.dex, equipped_title: eqTitleNow, avatar: c.avatar_data || null },
       combat_state: initCombatState
     }).eq('id', play.pid);
   } else {
     const { data: ins } = await sb.from('room_players').insert([{
       room_code: code, name: c.name, exp_number: c.exp_number, club: c.club,
-      stats: { str: c.str, agi: c.agi, luk: c.luk, dex: c.dex, avatar: c.avatar_data || null },
+      stats: { str: c.str, agi: c.agi, luk: c.luk, dex: c.dex, equipped_title: eqTitleNow, avatar: c.avatar_data || null },
       combat_state: initCombatState,
       is_npc: false, zone: startZone, hp: MAX_HP, alive: true
     }]).select().single();
@@ -9177,7 +9448,17 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   npcAlliances = [];
   npcStateMap = {};
   const npcs = play.players.filter(p => p.is_npc && p.alive).map(p => p.name);
-  for (let i = 0; i + 1 < npcs.length; i += 6) npcAlliances.push([npcs[i], npcs[i + 1]]);
+  if (play.gameMode === 'lover') {
+    if (Array.isArray(resolvedNpcAlliances) && resolvedNpcAlliances.length > 0) {
+      npcAlliances = resolvedNpcAlliances.map(pair => [pair[0], pair[1]]);
+    } else {
+      const excluded = opts.soloPartnerName ? new Set([opts.soloPartnerName]) : new Set();
+      const pairable = npcs.filter(nm => !excluded.has(nm));
+      for (let i = 0; i + 1 < pairable.length; i += 2) npcAlliances.push([pairable[i], pairable[i + 1]]);
+    }
+  } else {
+    for (let i = 0; i + 1 < npcs.length; i += 6) npcAlliances.push([npcs[i], npcs[i + 1]]);
+  }
 
   const startZoneName = ISLAND_ZONES.find(z => z.id === startZone)?.name || '폐교';
   await appendGameLog(`[${fmtClock()}] 【방송】 제 57회 ${modeStripLabel} 시뮬레이션을 시작합니다. (${startZoneName} 출발)`, true);
@@ -9187,9 +9468,27 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
     if (play.isSolo) {
       const npcsOnly = play.players.filter(p => p.alive && p.id !== play.pid);
       if (npcsOnly.length > 0) {
-        const partner = npcsOnly[Math.floor(Math.random() * npcsOnly.length)];
-        partner.zone = 'old_school';
-        await sb.from('room_players').update({ zone: 'old_school' }).eq('id', partner.id);
+        const partner = (opts.soloPartnerName && npcsOnly.find(p => p.name === opts.soloPartnerName))
+          || npcsOnly.find(p => !getNpcAllyPairName(p.name))
+          || npcsOnly[Math.floor(Math.random() * npcsOnly.length)];
+        if (partner.zone !== 'old_school') {
+          partner.zone = 'old_school';
+          await sb.from('room_players').update({ zone: 'old_school' }).eq('id', partner.id);
+        }
+        // 혹시 npcAlliances에 내 파트너가 섞였다면 제거하고, 나머지 NPC 전원이 짝을 이루도록 보장
+        npcAlliances = npcAlliances.filter(([a, b]) => a !== partner.name && b !== partner.name);
+        if (npcAlliances.length === 0) {
+          const restNpcs = npcsOnly.filter(p => p.id !== partner.id);
+          const shuffledZ = [...ISLAND_ZONES].sort(() => Math.random() - 0.5);
+          for (let i = 0; i + 1 < restNpcs.length; i += 2) {
+            const zId = shuffledZ[Math.floor(i / 2) % shuffledZ.length].id;
+            restNpcs[i].zone = zId;
+            restNpcs[i + 1].zone = zId;
+            npcAlliances.push([restNpcs[i].name, restNpcs[i + 1].name]);
+            await sb.from('room_players').update({ zone: zId }).eq('id', restNpcs[i].id);
+            await sb.from('room_players').update({ zone: zId }).eq('id', restNpcs[i + 1].id);
+          }
+        }
 
         play.me.allies = [partner.name];
         play.me.selectedAlly = partner.name;
@@ -9245,14 +9544,14 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
           const { data: rCur } = await sb.from('rooms').select('banned_zones').eq('code', code).maybeSingle();
           const curArr = Array.isArray(rCur?.banned_zones) ? [...rCur.banned_zones] : [];
           const optIdx = curArr.findIndex(x => x && typeof x === 'object' && x.__waitOpt);
-          const nextOpt = { ...(optIdx >= 0 ? curArr[optIdx] : { __waitOpt: true }), loverPairs: pairs, loverZones: pairZones };
+          const nextOpt = { ...(optIdx >= 0 ? curArr[optIdx] : { __waitOpt: true }), loverPairs: pairs, loverZones: pairZones, npcAlliances };
           if (optIdx >= 0) curArr[optIdx] = nextOpt;
           else curArr.push(nextOpt);
           await sb.from('rooms').update({ banned_zones: curArr }).eq('code', code);
         } catch (e) {}
         await sb.from('room_messages').insert([{
           room_code: code, sender: 'SYS', zone: 'all', msg_type: 'p2p_evt',
-          content: JSON.stringify({ kind: 'lover_pairs', pairs, zoneMap: pairZones })
+          content: JSON.stringify({ kind: 'lover_pairs', pairs, zoneMap: pairZones, npcAlliances })
         }]);
       }
     }
@@ -9583,21 +9882,26 @@ function bindGameRealtime() {
           const ev = JSON.parse(msg.content);
 
           // 전체 대상 브로드캐스트형 P2P 이벤트는 ev.to 체크보다 먼저 처리!
-          if (ev.kind === 'lover_pairs' && ev.pairs && myName && ev.pairs[myName]) {
-            const partnerName = ev.pairs[myName];
-            const assignedZone = (ev.zoneMap && ev.zoneMap[myName]) ? ev.zoneMap[myName] : play.me.zone;
-            play.me.zone = assignedZone;
-            if (play.pid) {
-              await sb.from('room_players').update({ zone: assignedZone }).eq('id', play.pid);
+          if (ev.kind === 'lover_pairs') {
+            if (Array.isArray(ev.npcAlliances) && ev.npcAlliances.length > 0) {
+              npcAlliances = ev.npcAlliances.map(pair => [pair[0], pair[1]]);
             }
-            play.me.allies = [partnerName];
-            play.me.selectedAlly = partnerName;
-            play.hadInitialPartner = true;
-            play.initialPartnerName = partnerName;
-            play.allyCount = 1;
-            const zObj = ISLAND_ZONES.find(z => z.id === assignedZone);
-            await appendGameLog(`[${fmtClock()}] 【반려 서약】 연인 '${partnerName}'님과 [${zObj ? zObj.name : assignedZone}]에서 함께 시작합니다!`, true);
-            await broadcastMyStateSync();
+            if (ev.pairs && myName && ev.pairs[myName]) {
+              const partnerName = ev.pairs[myName];
+              const assignedZone = (ev.zoneMap && ev.zoneMap[myName]) ? ev.zoneMap[myName] : play.me.zone;
+              play.me.zone = assignedZone;
+              if (play.pid) {
+                await sb.from('room_players').update({ zone: assignedZone }).eq('id', play.pid);
+              }
+              play.me.allies = [partnerName];
+              play.me.selectedAlly = partnerName;
+              play.hadInitialPartner = true;
+              play.initialPartnerName = partnerName;
+              play.allyCount = 1;
+              const zObj = ISLAND_ZONES.find(z => z.id === assignedZone);
+              await appendGameLog(`[${fmtClock()}] 【반려 서약】 연인 '${partnerName}'님과 [${zObj ? zObj.name : assignedZone}]에서 함께 시작합니다!`, true);
+              await broadcastMyStateSync();
+            }
             refreshGameUI();
             drawIslandMap();
             return;
@@ -9845,8 +10149,13 @@ function refreshGameUI() {
   const safeMyAv = safeImgUrl(m.avatar);
   pBox.innerHTML = safeMyAv ? `<img src="${safeMyAv}" alt="">` : esc((c?.name || '실').slice(0, 1));
   const myEqTitle = c ? getEquippedTitleText(c) : '';
-  document.getElementById('refMyName').textContent = c ? (myEqTitle ? `[${myEqTitle}] ${c.name}` : c.name) : '실험체';
-  document.getElementById('refMyClub').textContent = c ? c.club : '천문부';
+  document.getElementById('refMyName').textContent = c ? c.name : '실험체';
+  const myClubEl = document.getElementById('refMyClub');
+  if (myClubEl) {
+    const clubLabel = c ? (myEqTitle ? `[${myEqTitle}] ${c.club}` : c.club) : '천문부';
+    myClubEl.textContent = clubLabel;
+    myClubEl.title = clubLabel;
+  }
 
   const hpPct = Math.max(0, Math.min(100, (m.hp / m.maxHp) * 100));
   const hgPct = Math.max(0, Math.min(100, (m.hunger / 100) * 100));
@@ -9862,11 +10171,16 @@ function refreshGameUI() {
   const shieldPart = (m.shield || 0) > 0 ? ` · 보호 ${m.shield}` : '';
   const myCondDisplay = (isSleepingNow ? `수면 중 · ${m.condition}` : m.condition) + shieldPart;
   const duraTxt = m.weapon.dura != null ? `, 내구 ${m.weapon.dura}/${m.weapon.maxDura}` : '';
+  const effTxt = (m.weapon.statusEffect && (m.weapon.statusChance || 0) > 0)
+    ? `, ${Math.round(m.weapon.statusChance * 100)}% ${m.weapon.statusEffect}`
+    : '';
   const baseAtkVal = m.weapon.baseAtk ?? m.weapon.atk ?? 1;
   const strBonVal = Math.max(0, (m.weapon.atk || baseAtkVal) - baseAtkVal);
-  const atkLabel = strBonVal > 0 ? `총 ${m.weapon.atk} (무기 ${baseAtkVal}+${strBonVal})` : `공격력 ${m.weapon.atk}`;
+  const isBare = !m.weapon.name || m.weapon.name === '맨손';
+  const dRange = isBare ? { lo: 1 + strBonVal, hi: 1 + strBonVal } : weaponDamageRange(baseAtkVal, strBonVal);
+  const atkLabel = dRange.lo === dRange.hi ? `피해 ${dRange.hi}` : `피해 ${dRange.lo}~${dRange.hi}`;
   document.getElementById('refMyGearState').innerHTML = `
-    <div>무기: ${esc(m.weapon.name)} (${atkLabel}, ${esc(m.weapon.kind)}${duraTxt})</div>
+    <div>무기: ${esc(m.weapon.name)} (${atkLabel}, ${esc(m.weapon.kind)}${esc(effTxt)}${duraTxt})</div>
     <div>상태: ${esc(myCondDisplay)}</div>`;
 
   document.getElementById('refBagTitle').textContent = `가방 (${m.bag.length}/${m.maxBag})`;
@@ -9879,7 +10193,7 @@ function refreshGameUI() {
       : (it.type === 'mine' ? '설치'
       : (it.type === 'escape_part' ? '안내'
       : ((it.type === 'break_ring' || it.type === 'break_letter') ? '파기'
-      : (it.type === 'gear' || it.type === 'smoke' ? '휴대중' : '사용'))))));
+      : (it.type === 'gear' || it.type === 'smoke' || it.type === 'spray' || it.type === 'persuade' ? '휴대중' : '사용'))))));
     const descTxt = getItemDesc(it);
     const row = document.createElement('div');
     row.className = 'ref-bag-item';
@@ -10094,14 +10408,16 @@ function refreshGameUI() {
       const avUrl = safeImgUrl(getParticipantAvatar(p.name));
       const avMini = avUrl ? `<img src="${avUrl}" alt="" style="width:18px;height:18px;object-fit:cover;vertical-align:middle;margin-right:4px;border:1px solid #6f89bd;">` : '';
       const isFighting = inBattlePlayersSet.has(p.name) || Boolean(humanStateMap[p.name]?.inBattle);
-      const targetHasAlly = Boolean((humanStateMap[p.name]?.allies?.length) || getNpcAllyPairName(p.name));
+      const npcPairName = !isHuman ? getNpcAllyPairName(p.name) : null;
+      const npcPairPart = (isLover && !isHuman && npcPairName) ? ` · 연인 ${npcPairName}` : '';
+      const targetHasAlly = Boolean((humanStateMap[p.name]?.allies?.length) || npcPairName);
       const canProposeAlly = !isAlly && m.allies.length < MAX_ALLIES && !targetHasAlly;
 
       const div = document.createElement('div');
       div.className = 'ref-near-entry';
       div.innerHTML = `
         <div class="ref-near-name">${avMini}${esc(p.name)}${userTag} <span style="font-size:10px;color:#8eb8ff;">HP ${p.hp}/${MAX_HP}</span></div>
-        <div class="ref-near-sub">${esc(p.club || '참가자')}${esc(traitPart)} ${heartHtml}</div>
+        <div class="ref-near-sub">${esc(p.club || '참가자')}${esc(traitPart)}${esc(npcPairPart)} ${heartHtml}</div>
         <div class="ref-near-btns">
           ${!isHuman ? `<button type="button" class="ref-mini-btn" ${locked ? 'disabled' : ''} onclick="talkNearNpc('${jsArg(p.name)}')">대화</button>` : ''}
           <button type="button" class="ref-mini-btn" ${locked ? 'disabled' : ''} onclick="interactNearNpc('${jsArg(p.name)}', false)">${isAlly ? '메뉴' : '교류'}</button>

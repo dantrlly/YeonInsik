@@ -306,16 +306,47 @@ background: #1b2642;
 border: 2px solid #eae2ce;
 padding: 6px 8px;
 display: grid;
-grid-template-columns: 44px minmax(0, 1fr);
+grid-template-columns: 48px minmax(0, 1fr);
 gap: 8px;
 align-items: center;
 min-height: 62px;
+}
+.wait-slot-left {
+display: flex;
+flex-direction: column;
+align-items: center;
+gap: 3px;
+}
+.wait-slot-left .wait-badge {
+width: 100%;
+text-align: center;
+padding: 1px 2px;
+font-size: 9px;
+white-space: nowrap;
 }
 .wait-slot-av {
 width: 44px; height: 44px;
 background: #eae2ce; color: #141c30; border: 1px solid #141c30;
 display: flex; align-items: center; justify-content: center; font-size: 18px;
 overflow: hidden;
+}
+.wait-slot-title {
+font-size: 10px;
+font-weight: bold;
+color: #eae2ce;
+white-space: nowrap;
+overflow: hidden;
+text-overflow: ellipsis;
+}
+.ref-my-title {
+font-size: 10px;
+font-weight: bold;
+opacity: 0.86;
+line-height: 1.25;
+white-space: nowrap;
+overflow: hidden;
+text-overflow: ellipsis;
+margin-bottom: 1px;
 }
 .wait-slot-empty {
 background: #0e1424; border: 2px dashed #6f89bd; color: #8eb8ff;
@@ -386,9 +417,9 @@ display: flex; align-items: center; justify-content: center; font-size: 22px; ov
 .ref-stat-mini { font-size: 11px; line-height: 1.4; }
 .ref-gauge-wrap { margin-top: 3px; }
 .ref-gauge-label { display: flex; justify-content: space-between; font-size: 10px; margin-bottom: 1px; }
-.ref-gauge-track { width: 100%; height: 7px; background: #b8af98; border: 1px solid #141c30; overflow: hidden; }
-.ref-gauge-fill-hp { height: 100%; background: #1d4ed8; transition: width 0.2s; }
-.ref-gauge-fill-hg { height: 100%; background: #234936; transition: width 0.2s; }
+.ref-gauge-track { width: 100%; height: 7px; background: #d2c9b4; border: 1px solid #141c30; overflow: hidden; }
+.ref-gauge-fill-hp { height: 100%; background: #1b2a4a; transition: width 0.2s; }
+.ref-gauge-fill-hg { height: 100%; background: #5a719c; transition: width 0.2s; }
 
 .ref-sub-line { font-size: 11px; line-height: 1.45; border-top: 1px solid #9c927d; padding-top: 4px; margin-top: 4px; }
 
@@ -483,15 +514,21 @@ box-shadow: 0 0 0 3px #090d18, inset 0 0 0 2px #090d18;
 padding: 8px; min-width: 0;
 }
 @keyframes tickerMarquee {
-0% { transform: translateX(0); }
-100% { transform: translateX(-50%); }
+0% { transform: translate3d(0, 0, 0); }
+100% { transform: translate3d(-50%, 0, 0); }
 }
 .ref-marquee {
 background: #eae2ce; color: #141c30; font-size: 12px;
 padding: 4px 0; white-space: nowrap; overflow: hidden; margin-bottom: 8px; letter-spacing: 1px;
 position: relative; border: 1px solid #090d18;
 }
-.ref-marquee-track { display: inline-block; white-space: nowrap; animation: tickerMarquee 18s linear infinite; }
+.ref-marquee-track {
+display: inline-flex; width: max-content; white-space: nowrap;
+animation: tickerMarquee 22s linear infinite; will-change: transform;
+}
+.ref-marquee-track > span {
+display: inline-block; flex-shrink: 0; padding-right: 18px;
+}
 .ref-marquee.alert-mode { background: #1d2947; color: #f6f1e3; border: 2px solid #eae2ce; }
 
 /* 참가자 슬림 상자 디자인 */
@@ -1174,7 +1211,8 @@ body.theme-mono #refChatNewBtn {
   border-color: #2D2D2D !important;
 }
 body.theme-mono #refMoveReqBanner *,
-body.theme-mono #refChatNewBtn * {
+body.theme-mono #refChatNewBtn *,
+body.theme-mono .wait-slot-title {
   color: #2D2D2D !important;
 }
 /* 투명 아바타 업로드 시 UI 원래 배경색이 자연스럽게 비치도록 처리 */

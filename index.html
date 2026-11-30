@@ -245,7 +245,7 @@
         <div style="display:flex; gap:6px; margin-top:10px; align-items:center;">
           <select id="soloGameModeIn" class="txt-input" style="width:150px; padding:8px; font-size:12px;">
             <option value="adult">성인식 (최후의 1인)</option>
-            <option value="lover">연인식 (최후의 한 쌍)</option>
+            <option value="lover">연인식 (최후의 연인)</option>
           </select>
           <button class="btn-ivory" style="flex:1;" onclick="startSoloMatch()">혼자 시작 (32인 즉시 시뮬레이션)</button>
         </div>
@@ -271,7 +271,10 @@
     <div class="ivory-strip">대기실</div>
     <div class="wait-top-bar">
       <span id="waitRoomBanner">[대기실] · 방 코드 #----</span>
-      <button type="button" class="btn-navy" style="padding:3px 8px; font-size:11px;" onclick="copyWaitRoomCode()">코드 복사</button>
+      <span style="display:inline-flex; gap:4px; align-items:center;">
+        <button type="button" class="btn-navy" style="padding:3px 8px; font-size:11px;" onclick="openTitleCatalogModal()">칭호 변경</button>
+        <button type="button" class="btn-navy" style="padding:3px 8px; font-size:11px;" onclick="copyWaitRoomCode()">코드 복사</button>
+      </span>
     </div>
     <div class="wait-opts-compact" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; border:1px solid #6f89bd; padding:5px 8px; margin-bottom:8px; font-size:11px;">
       <span style="display:inline-flex; align-items:center; gap:3px;">
@@ -330,11 +333,11 @@
         <div class="ref-char-head">실험체 정보</div>
         <div class="ref-char-top">
           <div class="ref-portrait-sq" id="refMyPortrait">실</div>
-          <div>
-            <div style="font-size:13px; font-weight:bold; margin-bottom:2px;" id="refMyName">실험체</div>
-            <div style="font-size:11px; margin-bottom:2px;" id="refMyClub">천문부</div>
+          <div style="min-width:0;">
+            <div style="font-size:13px; font-weight:bold; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" id="refMyName">실험체</div>
+            <div style="font-size:11px; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" id="refMyClub">천문부</div>
             <div class="ref-gauge-wrap">
-              <div class="ref-gauge-label"><span>HP</span><span id="refHpTxt">20 / 20</span></div>
+              <div class="ref-gauge-label"><span>HP</span><span id="refHpTxt">18 / 18</span></div>
               <div class="ref-gauge-track"><div class="ref-gauge-fill-hp" id="refHpBar" style="width:100%;"></div></div>
             </div>
             <div class="ref-gauge-wrap">
@@ -355,7 +358,7 @@
     </div>
 
     <div class="ref-right">
-      <div class="ref-marquee" id="refMarqueeBox"><span class="ref-marquee-track" id="refMarqueeTrack">■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式</span></div>
+      <div class="ref-marquee" id="refMarqueeBox"><div class="ref-marquee-track" id="refMarqueeTrack"><span>■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式</span><span>■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式 ■ 연인식 프로젝트 ■ 戀人式</span></div></div>
       <div id="refMoveReqBanner" style="display:none; background:#141c30; border:2px solid #eae2ce; color:#eae2ce; padding:5px 10px; font-size:12px; align-items:center; justify-content:space-between; gap:8px;"></div>
 
       <div class="ref-top-grid">
