@@ -10185,29 +10185,34 @@ function refreshGameUI() {
 
   document.getElementById('refBagTitle').textContent = `가방 (${m.bag.length}/${m.maxBag})`;
   const bagEl = document.getElementById('refBagList');
-  bagEl.innerHTML = '';
-  m.bag.forEach((it, idx) => {
-    const actLabel = it.type === 'food' ? '먹기'
-      : (it.type === 'weapon' ? '장착'
-      : (it.type === 'bag_expand' ? '확장'
-      : (it.type === 'mine' ? '설치'
-      : (it.type === 'escape_part' ? '안내'
-      : ((it.type === 'break_ring' || it.type === 'break_letter') ? '파기'
-      : (it.type === 'gear' || it.type === 'smoke' || it.type === 'spray' || it.type === 'persuade' ? '휴대중' : '사용'))))));
-    const descTxt = getItemDesc(it);
-    const row = document.createElement('div');
-    row.className = 'ref-bag-item';
-    row.innerHTML = `
-      <div class="ref-bag-top">
-        <span>${esc(it.name)}</span>
-        <span class="ref-bag-btns">
-          <button type="button" class="ref-mini-btn" ${!m.alive || play.finished ? 'disabled' : ''} onclick="useBagItem(${idx})">${actLabel}</button>
-          <button type="button" class="ref-mini-btn" ${!m.alive || play.finished ? 'disabled' : ''} onclick="dropBagItem(${idx})">버림</button>
-        </span>
-      </div>
-      <div style="color:#4a4335;">${esc(descTxt)}</div>`;
-    bagEl.appendChild(row);
-  });
+  const bagDisabled = !m.alive || play.finished;
+  const bagRenderKey = `${bagDisabled ? '1' : '0'}|${m.bag.map(it => `${it.uid || ''}:${it.name}:${it.type}:${it.dura ?? ''}:${it.uses ?? ''}:${getItemDesc(it)}`).join('||')}`;
+  if (bagEl && bagEl.dataset.renderKey !== bagRenderKey) {
+    bagEl.dataset.renderKey = bagRenderKey;
+    bagEl.innerHTML = '';
+    m.bag.forEach((it, idx) => {
+      const actLabel = it.type === 'food' ? '먹기'
+        : (it.type === 'weapon' ? '장착'
+        : (it.type === 'bag_expand' ? '확장'
+        : (it.type === 'mine' ? '설치'
+        : (it.type === 'escape_part' ? '안내'
+        : ((it.type === 'break_ring' || it.type === 'break_letter') ? '파기'
+        : (it.type === 'gear' || it.type === 'smoke' || it.type === 'spray' || it.type === 'persuade' ? '휴대중' : '사용'))))));
+      const descTxt = getItemDesc(it);
+      const row = document.createElement('div');
+      row.className = 'ref-bag-item';
+      row.innerHTML = `
+        <div class="ref-bag-top">
+          <span>${esc(it.name)}</span>
+          <span class="ref-bag-btns">
+            <button type="button" class="ref-mini-btn" ${bagDisabled ? 'disabled' : ''} onclick="useBagItem(${idx})">${actLabel}</button>
+            <button type="button" class="ref-mini-btn" ${bagDisabled ? 'disabled' : ''} onclick="dropBagItem(${idx})">버림</button>
+          </span>
+        </div>
+        <div style="color:#4a4335;">${esc(descTxt)}</div>`;
+      bagEl.appendChild(row);
+    });
+  }
 
   const allyPanelTitle = document.getElementById('refAllyPanelTitle');
   if (allyPanelTitle) {
