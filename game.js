@@ -538,7 +538,6 @@ const NPC_WEAPON_CATALOG = {
 
 function getNpcWeaponSpec(npcName) {
   const meta = NPC_ROSTER.find(n => n.name === npcName);
-  const clubBonus = (meta?.club === '검도부' || meta?.club === '궁도부' || meta?.club === '만화부') ? 1 : 0;
 
   // 선물 등으로 교체된 무기가 있으면 우선 사용 (로컬 상태 → 서버 동기화 상태 → 기본 무기 순)
   const localWep = (typeof npcStateMap !== 'undefined' && npcStateMap[npcName]?.equippedWeapon) || null;
@@ -557,7 +556,7 @@ function getNpcWeaponSpec(npcName) {
     return {
       name: activeWep.name,
       baseAtk,
-      atk: Math.max(2, baseAtk + clubBonus),
+      atk: Math.max(2, baseAtk),
       kind: activeWep.kind || '근접',
       dura,
       maxDura,
@@ -574,7 +573,7 @@ function getNpcWeaponSpec(npcName) {
   return {
     name: wName,
     baseAtk: base.atk || 3,
-    atk: Math.max(2, (base.atk || 3) + clubBonus),
+    atk: Math.max(2, base.atk || 3),
     kind: base.kind || '근접',
     dura: base.dura || 6,
     maxDura: base.maxDura || base.dura || 6,
@@ -788,7 +787,7 @@ const LOOT_ITEMS = [
   { name: "도시락 세트", type: "food", val: 38, rare: false, desc: "허기 +38 · 든든한 한 끼" },
   { name: "★ 비상 전투식량", type: "food", val: 45, rare: true, desc: "★ 희귀 · 허기 +45 · 굶주림/피로 완화" },
   { name: "손전등", type: "gear", rare: false, desc: "밤 시간대 탐색 가능 · 야간 시야 확보" },
-  { name: "★ 연막탄", type: "smoke", rare: true, desc: "★ 희귀 · 전투 중 사용 시 100% 확률로 즉시 도주" },
+  { name: "★ 연막탄", type: "smoke", rare: true, desc: "★ 희귀 · 전투 중 사용 시 동료/연인과 함께 100% 즉시 도주" },
   { name: "★ 배낭", type: "bag_expand", addSlots: 2, rare: true, desc: "★ 희귀 · 가방 최대 칸 +2 확장" },
   { name: "★ 지뢰", type: "mine", dmg: 3, rare: true, desc: "★ 희귀 · 설치 시 구역 매설 (본인·동료 제외 밟으면 HP -3)" },
   { name: "★ 낚싯대", type: "fishing", uses: 5, rare: true, desc: "★ 희귀 · 해변/선착장/저수지/어촌에서 낚시 (5회)" },
@@ -817,7 +816,7 @@ const SUPPLY_CRATE_ITEMS = [
   { name: "★ 케블라 경량 조끼", type: "armor", shield: 3, rare: true, desc: "★ 보급 · 착용 시 전투 피격 3회 방어 (피해 -2)" },
   { name: "★ 야전 구급 팩", type: "heal", val: 7, cures: ["출혈", "부상", "중독"], rare: true, desc: "★ 보급 · HP +7 · 출혈/부상/중독 즉시 해제" },
   { name: "★ 군용 에너지 젤", type: "food", val: 35, hpVal: 2, cures: ["피로", "굶주림"], rare: true, desc: "★ 보급 · 허기 +35 · HP +2 · 피로/굶주림 해제" },
-  { name: "★ 섬광 연막탄", type: "smoke", uses: 2, rare: true, desc: "★ 보급 · 전투 중 사용 시 즉시 도주 성공 (2회)" }
+  { name: "★ 섬광 연막탄", type: "smoke", uses: 2, rare: true, desc: "★ 보급 · 전투 중 사용 시 동료/연인과 함께 즉시 도주 성공 (2회)" }
 ];
 
 // 칭호 도감 (공개 24종 + 히든 26종 = 총 50종 · 히든 미획득 시 이름만 공개하고 조건은 ????)
@@ -1104,6 +1103,10 @@ let _launchingPlay = false;
 
 let activeServerBattles = {};
 let renderedBattleSeqMap = {};
+let renderedBattleLogCountMap = {};
+let renderedBattleLastLogMap = {};
+let _startingBattle = false;
+let _lastMapRenderKey = '';
 let lastExportReportPayload = null;
 let rpcMissingWarned = false;
 let lastWarnEvacuatedKey = '';
@@ -1117,6 +1120,7 @@ let spectatingBattleId = null;
 
 let lastPeacefulInteractTs = 0;
 let lastPeacefulTarget = null;
+let lastSuddenProvokeTs = 0;
 
 let cutsceneQueue = [];
 let cutsceneIdx = 0;
@@ -1176,6 +1180,7 @@ let modalState = {
   sideB: [],
   myTurn: true,
   busy: false,
+  rpcPending: false,
   lootItems: []
 };
 
@@ -1326,6 +1331,10 @@ function cleanupAllInGameBackgroundTasks() {
   if (play.chan) { try { sb.removeChannel(play.chan); } catch (e) {} play.chan = null; }
   activeServerBattles = {};
   renderedBattleSeqMap = {};
+  renderedBattleLogCountMap = {};
+  renderedBattleLastLogMap = {};
+  _startingBattle = false;
+  _lastMapRenderKey = '';
   pendingGroupMove = null;
   pendingIncomingMoveReq = null;
   handledMoveReqIds.clear();
@@ -1350,6 +1359,36 @@ function logoutToTitle() {
   friendList = [];
   humanStateMap = {};
   showView('viewTitle');
+}
+
+const ZOMBIE_HIDDEN_ITEM_TYPES = new Set(['survivor_radar', 'zombie_pheromone', 'zombie_acid', 'zombie_carrion']);
+const ZOMBIE_DECOY_ITEMS = [
+  { name: '빵', type: 'food', val: 28, desc: '허기 +28 · 굶주림 완화' },
+  { name: '생수', type: 'food', val: 14, desc: '허기 +14 · 갈증 해소' },
+  { name: '붕대', type: 'heal', val: 5, cures: ['출혈'], desc: 'HP +5 · 출혈 치료' },
+  { name: '사과', type: 'food', val: 16, desc: '허기 +16' },
+  { name: '반창고', type: 'heal', val: 3, cures: [], desc: 'HP +3 · 가벼운 상처 회복' }
+];
+
+function sanitizeBagForExternalSync(bag, forceMask = false) {
+  const arr = Array.isArray(bag) ? bag : [];
+  const shouldMask = forceMask || (play.gameMode === 'infection');
+  return arr.map((it, idx) => {
+    if (!it) return null;
+    if (shouldMask && ZOMBIE_HIDDEN_ITEM_TYPES.has(it.type)) {
+      const seedStr = String(it.uid || it.name || idx);
+      let hash = idx;
+      for (let i = 0; i < seedStr.length; i++) hash = ((hash * 31) + seedStr.charCodeAt(i)) | 0;
+      const decoy = ZOMBIE_DECOY_ITEMS[Math.abs(hash) % ZOMBIE_DECOY_ITEMS.length];
+      return { uid: it.uid || `dec_${idx}`, ...decoy };
+    }
+    return {
+      uid: it.uid, name: it.name, type: it.type, atk: it.atk, kind: it.kind,
+      statusEffect: it.statusEffect || null, statusChance: it.statusChance || 0,
+      val: it.val, dura: it.dura, maxDura: it.maxDura, shield: it.shield,
+      uses: it.uses, cures: it.cures, desc: it.desc
+    };
+  }).filter(Boolean);
 }
 
 function buildMyCombatStatePayload() {
@@ -1378,12 +1417,7 @@ function buildMyCombatStatePayload() {
     sleepMinutes: play.nightSleepMinutes || 0,
     sleeping: Boolean(isSleepingNow),
     actionKind: play.actionKind || null,
-    bag: (play.me.bag || []).map(it => ({
-      uid: it.uid, name: it.name, type: it.type, atk: it.atk, kind: it.kind,
-      statusEffect: it.statusEffect || null, statusChance: it.statusChance || 0,
-      val: it.val, dura: it.dura, maxDura: it.maxDura, shield: it.shield,
-      uses: it.uses, cures: it.cures, desc: it.desc
-    }))
+    bag: sanitizeBagForExternalSync(play.me.bag)
   };
 }
 
@@ -1475,6 +1509,7 @@ async function reconcileRoomStateFromServer() {
           play.me.zone = zId;
           if (play.pid) await sb.from('room_players').update({ zone: zId }).eq('id', play.pid);
         }
+        await syncMyCombatStateToDb();
       }
 
       if (roomRow.host_name && roomRow.host_name === myName) {
@@ -1592,6 +1627,7 @@ async function reconcileRoomStateFromServer() {
             play.hadInitialPartner = true;
             play.initialPartnerName = pName;
             play.allyCount = Math.max(play.allyCount || 0, 1);
+            syncMyCombatStateToDb();
             return;
           }
           if (ev.to !== myName) return;
@@ -3437,7 +3473,7 @@ async function broadcastMyStateSync() {
           sleeping: isSleepingNow,
           inBattle: modalState.mode === 'battle',
           actionKind: play.actionKind || null,
-          bag: play.me.bag,
+          bag: sanitizeBagForExternalSync(play.me.bag),
           allies: play.me.allies || [],
           shield: play.me.shield || 0
         }
@@ -3679,7 +3715,8 @@ function openAllyInteractionMenu(name) {
   const isLover = play.gameMode === 'lover';
   const isHuman = isHumanPlayerName(name);
   const st = getParticipantState(name);
-  const bagNames = st.bag.length ? st.bag.map(b => b.name).join(', ') : '없음';
+  const visibleBag = sanitizeBagForExternalSync(st.bag);
+  const bagNames = visibleBag.length ? visibleBag.map(b => b.name).join(', ') : '없음';
   const sleepTxt = `수면 ${Math.floor((st.sleepMinutes || 0) / 60)}/3h`;
   const condTxt = st.condition || '양호';
   const medicBtn = (c && c.club === '보건부')
@@ -3757,7 +3794,7 @@ function openAllyGiveModal(allyName) {
     <div class="modal-top-bar">${modalTitle}</div>
     <div class="enc-card" style="text-align:left;">
       <div style="font-size:14px;font-weight:bold;margin-bottom:4px;">${esc(allyName)} ${isHuman ? roleTag : renderHearts(getAffinity(allyName))}</div>
-      <div style="font-size:11px;color:#3d382d;">현재 소지품(${st.bag.length}개): ${esc(st.bag.map(x => x.name).join(', ') || '없음')}</div>
+      <div style="font-size:11px;color:#3d382d;">현재 소지품(${st.bag.length}개): ${esc(sanitizeBagForExternalSync(st.bag).map(x => x.name).join(', ') || '없음')}</div>
     </div>
     <div style="display:flex;flex-direction:column;gap:5px;max-height:190px;overflow-y:auto;margin-bottom:8px;">
       ${bagBtns}
@@ -4382,7 +4419,7 @@ async function interactNearNpc(npcName, askJoin = false) {
           condition: formatConditionsText(play.me.conditions),
           conditions: getActiveConditions(play.me.conditions),
           sleeping: isSleepingNow,
-          bag: play.me.bag,
+          bag: sanitizeBagForExternalSync(play.me.bag),
           allies: play.me.allies || [],
           avatar: play.me.avatar || null
         }
@@ -4522,7 +4559,7 @@ async function respondHumanAllyRequest(accept) {
     condition: formatConditionsText(play.me.conditions),
     conditions: getActiveConditions(play.me.conditions),
     sleeping: isSleepingNow,
-    bag: play.me.bag,
+    bag: sanitizeBagForExternalSync(play.me.bag),
     allies: play.me.allies || [],
     avatar: play.me.avatar || null
   };
@@ -4586,12 +4623,12 @@ function startBattleTurnTimer() {
 
     if (battleTurnRemainSec <= 0) {
       battleTurnRemainSec = 15;
+      if (modalState.rpcPending) return;
       if (!modalState.busy) {
         appendModalBattleLog('⏱ 15초 시간 초과! 자동으로 [방어] 자세를 취하고 턴을 넘깁니다.');
         await mBattleCmd('def');
       } else if (modalState.isMultiBattle) {
-        appendModalBattleLog('⏱ 상대 응답 시간 초과! 전투 진행 권한을 승계하여 다음 턴으로 진행합니다.');
-        await forceAdvanceStalledMultiTurn();
+        await forceAdvanceStalledMultiTurn(true);
       }
     }
   }, 1000);
@@ -4622,6 +4659,10 @@ function closeCenterModal() {
   const wasBattle = modalState.mode === 'battle';
   const wasLoot = modalState.mode === 'loot';
   const wasMoveReq = modalState.mode === 'move_req';
+  const wasProvokeOrEnc = modalState.mode === 'provoke' || modalState.mode === 'encounter' || modalState.mode === 'sudden_rescue';
+  if (wasBattle || wasLoot || wasProvokeOrEnc) {
+    lastSuddenProvokeTs = Date.now();
+  }
 
   if (modalState.battleId && (wasBattle || wasLoot)) {
     const clashRef = activeZoneClashes[modalState.battleId];
@@ -4649,6 +4690,7 @@ function closeCenterModal() {
   modalState.isMultiBattle = false;
   modalState.joinedLateMe = false;
   modalState.busy = false;
+  modalState.rpcPending = false;
   spectatingBattleId = null;
   broadcastMyStateSync();
   refreshGameUI();
@@ -5020,7 +5062,8 @@ function syncLocalClashFromServerRow(bRow) {
   if (!bRow || !bRow.id) return null;
   const sideA = Array.isArray(bRow.side_a) ? bRow.side_a : [];
   const sideB = Array.isArray(bRow.side_b) ? bRow.side_b : [];
-  const queue = Array.isArray(bRow.turn_queue) ? bRow.turn_queue : rebuildMultiTurnQueue(sideA, sideB);
+  const serverQueue = Array.isArray(bRow.turn_queue) ? bRow.turn_queue.filter(f => f && (f.hp ?? 0) > 0) : [];
+  const queue = serverQueue.length ? serverQueue : rebuildMultiTurnQueue(sideA, sideB);
   const clash = {
     battleId: bRow.id,
     zone: bRow.zone,
@@ -5035,11 +5078,14 @@ function syncLocalClashFromServerRow(bRow) {
     endSummary: bRow.end_summary || '',
     winnerSide: bRow.winner_side || null,
     logs: Array.isArray(bRow.logs) ? bRow.logs : [],
+    updatedAt: bRow.updated_at || null,
     isServerBattle: true
   };
   const aliveQ = queue.filter(f => (f.hp ?? 0) > 0);
-  if (clash.activeActorName && aliveQ.length) {
-    const idx = aliveQ.findIndex(f => f.name === clash.activeActorName);
+  if (aliveQ.length) {
+    let idx = -1;
+    if (clash.activeActorId) idx = aliveQ.findIndex(f => String(f.id) === String(clash.activeActorId));
+    if (idx < 0 && clash.activeActorName) idx = aliveQ.findIndex(f => f.name === clash.activeActorName);
     clash.turnIdx = idx >= 0 ? idx : 0;
   }
   activeZoneClashes[bRow.id] = clash;
@@ -5053,6 +5099,12 @@ async function applyServerBattleUpdate(bRow, autoOpenIfParticipant = true) {
   const prevSeq = renderedBattleSeqMap[bRow.id] ?? -1;
   const curSeq = Number(bRow.seq || 0);
   const alreadyRendered = curSeq <= prevSeq;
+  // 비동기 await 진입 전에 즉시 시퀀스 선반영하여 Realtime + RPC 응답 동시 도착 중복 차단
+  if (!alreadyRendered) {
+    renderedBattleSeqMap[bRow.id] = curSeq;
+    battleTurnRemainSec = 15;
+    if (modalState.battleId === bRow.id) modalState.rpcPending = false;
+  }
 
   if (bRow.status === 'active') activeServerBattles[bRow.id] = bRow;
   else delete activeServerBattles[bRow.id];
@@ -5099,7 +5151,6 @@ async function applyServerBattleUpdate(bRow, autoOpenIfParticipant = true) {
     }
 
     if (play.me.hp === 0 && play.me.alive) {
-      renderedBattleSeqMap[bRow.id] = curSeq;
       const enTeam = mySide === 'A' ? clash.sideB : clash.sideA;
       const killer = enTeam.find(x => (x.hp ?? 0) > 0)?.name || enTeam[0]?.name || '상대';
       play.deathReason = `${killer}과의 교전`;
@@ -5122,11 +5173,19 @@ async function applyServerBattleUpdate(bRow, autoOpenIfParticipant = true) {
       if (!alreadyRendered) {
         const logBox = document.getElementById('mBatLog');
         const allLogs = clash.logs || [];
-        const prevLogCount = clash._renderedLogLen || 0;
-        const freshLogs = prevLogCount > 0 && prevLogCount < allLogs.length
-          ? allLogs.slice(prevLogCount)
-          : (bRow.last_log ? [bRow.last_log] : []);
-        clash._renderedLogLen = allLogs.length;
+        const prevLogCount = renderedBattleLogCountMap[bRow.id] ?? 0;
+        const prevLastTxt = renderedBattleLastLogMap[bRow.id] || '';
+        let freshLogs = [];
+        if (allLogs.length > prevLogCount) {
+          freshLogs = allLogs.slice(prevLogCount);
+        } else if (allLogs.length >= 40 && bRow.last_log && bRow.last_log !== prevLastTxt) {
+          // 서버 logs 40줄 상한 트리밍 구간에서는 마지막 문구가 바뀐 경우에만 1회 출력
+          freshLogs = [bRow.last_log];
+        }
+        renderedBattleLogCountMap[bRow.id] = allLogs.length;
+        if (allLogs.length > 0) renderedBattleLastLogMap[bRow.id] = allLogs[allLogs.length - 1];
+        else if (bRow.last_log) renderedBattleLastLogMap[bRow.id] = bRow.last_log;
+
         freshLogs.forEach(line => {
           if (line && logBox) {
             appendModalBattleLog(line);
@@ -5141,12 +5200,14 @@ async function applyServerBattleUpdate(bRow, autoOpenIfParticipant = true) {
       if (play.gameMode === 'infection' && typeof onInfectionServerBattleEnd === 'function') {
         await onInfectionServerBattleEnd(bRow, clash);
       }
-      renderedBattleSeqMap[bRow.id] = curSeq;
       closedBattleIds.add(bRow.id);
       const enTeam = mySide === 'A' ? clash.sideB : clash.sideA;
       const didWinByKill = (bRow.winner_side === mySide) && enTeam.length > 0 && enTeam.every(x => (x.hp ?? 0) <= 0);
       if (isOpenNow) {
-        if (bRow.end_summary) appendModalBattleLog(bRow.end_summary, false);
+        const lastPrinted = renderedBattleLastLogMap[bRow.id] || '';
+        if (bRow.end_summary && bRow.end_summary !== lastPrinted) {
+          appendModalBattleLog(bRow.end_summary, false);
+        }
         await new Promise(r => setTimeout(r, 420));
         if (didWinByKill) {
           play.killCount = (play.killCount || 0) + enTeam.length;
@@ -5164,7 +5225,9 @@ async function applyServerBattleUpdate(bRow, autoOpenIfParticipant = true) {
           openLootModal(enTeam[0].name);
         } else {
           closeCenterModal();
-          if (bRow.end_summary) await appendGameLog(`[${fmtClock()}] ${bRow.end_summary}`, true);
+          if (bRow.end_summary && bRow.end_summary !== lastPrinted) {
+            await appendGameLog(`[${fmtClock()}] ${bRow.end_summary}`, true);
+          }
         }
       } else if (bRow.end_summary) {
         await appendGameLog(`[${fmtClock()}] ${bRow.end_summary}`, true);
@@ -5172,6 +5235,16 @@ async function applyServerBattleUpdate(bRow, autoOpenIfParticipant = true) {
       refreshGameUI();
       return;
     }
+  } else if (modalState.mode === 'battle' && modalState.battleId === bRow.id) {
+    // 동료의 연막탄/도주 등으로 전투 배열에서 제외된 경우 모달을 안전하게 닫음
+    closedBattleIds.add(bRow.id);
+    sfx.flee();
+    closeCenterModal();
+    const exitMsg = bRow.end_summary || bRow.last_log || '교전에서 이탈했다.';
+    await appendGameLog(`[${fmtClock()}] ${exitMsg}`, true);
+    refreshGameUI();
+    drawIslandMap();
+    return;
   } else if (modalState.mode === 'spectate_battle' && modalState.battleId === bRow.id) {
     renderSpectatorBattleModal(clash);
   } else if (bRow.zone === play.me.zone) {
@@ -5180,15 +5253,17 @@ async function applyServerBattleUpdate(bRow, autoOpenIfParticipant = true) {
       _reportedZoneBattleIds.add(bRow.id);
       await reportZoneClashToLog(clash);
     } else if (!alreadyRendered) {
-      if (bRow.status === 'active' && bRow.last_log) {
+      const prevLast = renderedBattleLastLogMap[bRow.id] || '';
+      if (bRow.status === 'active' && bRow.last_log && bRow.last_log !== prevLast) {
+        renderedBattleLastLogMap[bRow.id] = bRow.last_log;
         await appendGameLog(`[${fmtClock()}] [전투] ${bRow.last_log}`, false);
-      } else if (bRow.status !== 'active' && bRow.end_summary) {
+      } else if (bRow.status !== 'active' && bRow.end_summary && bRow.end_summary !== prevLast) {
+        renderedBattleLastLogMap[bRow.id] = bRow.end_summary;
         await appendGameLog(`[${fmtClock()}] ${bRow.end_summary}`, true);
       }
     }
   }
 
-  renderedBattleSeqMap[bRow.id] = curSeq;
   refreshGameUI();
   drawIslandMap();
 }
@@ -5352,10 +5427,13 @@ async function openLiveMultiBattleModal(clash, mySide, opts = {}) {
   const c = getPickedChar();
   const myName = c?.name || '실험체';
 
-  clash.turnQueue = rebuildMultiTurnQueue(clash.sideA, clash.sideB);
-  const initAliveQ = clash.turnQueue.filter(f => (f.hp ?? 0) > 0);
-  if (clash.activeActorName && initAliveQ.length) {
-    const foundIdx = initAliveQ.findIndex(f => f.name === clash.activeActorName);
+  const serverAliveQ = Array.isArray(clash.turnQueue) ? clash.turnQueue.filter(f => f && (f.hp ?? 0) > 0) : [];
+  clash.turnQueue = serverAliveQ.length ? serverAliveQ : rebuildMultiTurnQueue(clash.sideA, clash.sideB);
+  const initAliveQ = clash.turnQueue;
+  if (initAliveQ.length) {
+    let foundIdx = -1;
+    if (clash.activeActorId) foundIdx = initAliveQ.findIndex(f => String(f.id) === String(clash.activeActorId));
+    if (foundIdx < 0 && clash.activeActorName) foundIdx = initAliveQ.findIndex(f => f.name === clash.activeActorName);
     if (foundIdx >= 0) clash.turnIdx = foundIdx;
   }
 
@@ -5382,9 +5460,12 @@ async function openLiveMultiBattleModal(clash, mySide, opts = {}) {
   modalState.ambush = Boolean(opts.ambush);
   modalState.sprayBonus = 0;
   modalState.persuadeBonus = 0;
+  modalState.rpcPending = false;
   if (opts.joinedLate) modalState.joinedLateMe = true;
 
-  const curActor = initAliveQ.find(f => f.name === clash.activeActorName) || initAliveQ[0];
+  const curActor = (clash.activeActorId && initAliveQ.find(f => String(f.id) === String(clash.activeActorId)))
+    || (clash.activeActorName && initAliveQ.find(f => f.name === clash.activeActorName))
+    || initAliveQ[0];
   modalState.busy = !(curActor && (String(curActor.id) === String(play.pid) || curActor.name === myName));
 
   const scaleTag = `${myTeam.filter(x => x.hp > 0).length} VS ${enTeam.filter(x => x.hp > 0).length}`;
@@ -5396,10 +5477,12 @@ async function openLiveMultiBattleModal(clash, mySide, opts = {}) {
   const myMiniHtml = renderMiniCombatantsHtml(myTeam, myName, false);
   const enMiniHtml = renderMiniCombatantsHtml(enTeam, leadEnemy?.name, true);
   const aliveEnemiesCnt = enTeam.filter(x => x.hp > 0).length;
-  const initLogsHtml = (clash.logs && clash.logs.length)
-    ? clash.logs.map(l => `<div>${esc(l)}</div>`).join('')
+  const initLogs = Array.isArray(clash.logs) ? clash.logs : [];
+  const initLogsHtml = initLogs.length
+    ? initLogs.map(l => `<div>${esc(l)}</div>`).join('')
     : `<div>— 실시간 다인 전투 개시 (${scaleTag}) —</div>`;
-  clash._renderedLogLen = (clash.logs || []).length;
+  renderedBattleLogCountMap[clash.battleId] = initLogs.length;
+  if (initLogs.length > 0) renderedBattleLastLogMap[clash.battleId] = initLogs[initLogs.length - 1];
 
   openCenterModal(`
     <div class="modal-top-bar" id="batDragBar" style="cursor:move;">실시간 서버 동기화 전투 (${scaleTag})</div>
@@ -5459,19 +5542,31 @@ async function openLiveMultiBattleModal(clash, mySide, opts = {}) {
   startBattleTurnTimer();
 }
 
-async function forceAdvanceStalledMultiTurn() {
-  if (!modalState.isMultiBattle || !modalState.battleId) return;
-  const res = await callServerRpc('rpc_battle_action', {
-    p_battle_id: modalState.battleId,
-    p_actor_id: String(play.pid || ''),
-    p_cmd: 'timeout_skip',
-    p_target_id: null,
-    p_extra: { day: play.day }
-  });
-  if (res && res.battle) {
-    await applyServerBattleUpdate(res.battle, true);
-  } else {
-    await reconcileRoomStateFromServer();
+async function forceAdvanceStalledMultiTurn(isAutoTimer = false) {
+  if (!modalState.isMultiBattle || !modalState.battleId || modalState.rpcPending) return;
+  modalState.rpcPending = true;
+  renderMultiBattleUI();
+  try {
+    const res = await callServerRpc('rpc_battle_action', {
+      p_battle_id: modalState.battleId,
+      p_actor_id: String(play.pid || ''),
+      p_cmd: 'timeout_skip',
+      p_target_id: null,
+      p_extra: { day: play.day }
+    });
+    if (res && res.battle) {
+      await applyServerBattleUpdate(res.battle, true);
+    } else if (res && res.error && String(res.error).includes('이미 종료된 전투')) {
+      closedBattleIds.add(modalState.battleId);
+      closeCenterModal();
+      await reconcileRoomStateFromServer();
+    } else {
+      if (!isAutoTimer && res?.error) appendModalBattleLog(`※ ${res.error}`, false);
+      await reconcileRoomStateFromServer();
+    }
+  } finally {
+    modalState.rpcPending = false;
+    if (modalState.mode === 'battle' && modalState.isMultiBattle) renderMultiBattleUI();
   }
 }
 
@@ -5540,25 +5635,34 @@ function renderMultiBattleUI() {
   if (miniEnEl) miniEnEl.innerHTML = renderMiniCombatantsHtml(enTeam, leadEnemy?.name, true);
 
   const clashRef = modalState.battleId ? activeZoneClashes[modalState.battleId] : null;
-  const aliveQ = rebuildMultiTurnQueue(modalState.sideA, modalState.sideB);
+  const serverQ = (clashRef && Array.isArray(clashRef.turnQueue))
+    ? clashRef.turnQueue.filter(f => f && (f.hp ?? 0) > 0)
+    : [];
+  const aliveQ = serverQ.length ? serverQ : rebuildMultiTurnQueue(modalState.sideA, modalState.sideB);
   modalState.turnQueue = aliveQ;
   if (clashRef) clashRef.turnQueue = aliveQ;
 
-  let curActor = aliveQ.length ? aliveQ[modalState.turnIdx % aliveQ.length] : null;
-  if (clashRef?.activeActorName) {
-    const found = aliveQ.find(f => f.name === clashRef.activeActorName);
-    if (found) curActor = found;
-    else if (aliveQ.length) {
-      curActor = aliveQ[0];
-      clashRef.activeActorName = curActor.name;
-      clashRef.turnIdx = 0;
-    }
+  // 서버가 지정한 activeActorId / activeActorName을 정본으로 신뢰 (로컬 임의 덮어쓰기 금지)
+  let curActor = null;
+  if (clashRef?.activeActorId) {
+    curActor = aliveQ.find(f => String(f.id) === String(clashRef.activeActorId)) || null;
   }
-  modalState.busy = !(curActor && curActor.name === myName);
+  if (!curActor && clashRef?.activeActorName) {
+    curActor = aliveQ.find(f => f.name === clashRef.activeActorName) || null;
+  }
+  if (!curActor && aliveQ.length) {
+    curActor = aliveQ[modalState.turnIdx % aliveQ.length];
+  }
+  const isMyTurnNow = Boolean(curActor && (String(curActor.id) === String(play.pid) || curActor.name === myName));
+  modalState.busy = Boolean(modalState.rpcPending) || !isMyTurnNow;
 
   const turnEl = document.getElementById('mTurnTxt');
-  if (turnEl && curActor) {
-    turnEl.textContent = curActor.name === myName ? '당신의 턴!' : `${curActor.name}의 행동 대기 중...`;
+  if (turnEl) {
+    if (modalState.rpcPending) {
+      turnEl.textContent = '서버 처리 중...';
+    } else if (curActor) {
+      turnEl.textContent = isMyTurnNow ? '당신의 턴!' : `${curActor.name}의 행동 대기 중...`;
+    }
   }
 
   const setBtn = (id, txt, dis) => {
@@ -5777,26 +5881,32 @@ async function startBattleModal(targetId, opts = {}) {
 
   // 멀티플레이: Supabase 서버 RPC(rpc_start_battle)로 단일 권한 전투 생성
   if (!play.isSolo && play.code && !opts.skipMultiInit && play.pid) {
-    await syncMyCombatStateToDb();
-    const battleId = opts.battleId || `bat_${Date.now()}_${Math.floor(Math.random() * 999)}`;
-    const res = await callServerRpc('rpc_start_battle', {
-      p_room_code: play.code,
-      p_battle_id: battleId,
-      p_attacker_id: String(play.pid),
-      p_target_id: String(target.id),
-      p_zone: play.me.zone,
-      p_ambush: Boolean(opts.ambush),
-      p_npc_pairs: npcAlliances || [],
-      p_extra_ally_id: opts.extraAllyId ? String(opts.extraAllyId) : null
-    });
-    if (!res || !res.ok || !res.battle) {
-      await appendGameLog(`[${fmtClock()}] 교전을 시작할 수 없다: ${res?.error || '서버 응답 오류'}`, true);
-      await reconcileRoomStateFromServer();
+    if (_startingBattle) return;
+    _startingBattle = true;
+    try {
+      await syncMyCombatStateToDb();
+      const battleId = opts.battleId || `bat_${Date.now()}_${Math.floor(Math.random() * 999)}`;
+      const res = await callServerRpc('rpc_start_battle', {
+        p_room_code: play.code,
+        p_battle_id: battleId,
+        p_attacker_id: String(play.pid),
+        p_target_id: String(target.id),
+        p_zone: play.me.zone,
+        p_ambush: Boolean(opts.ambush),
+        p_npc_pairs: npcAlliances || [],
+        p_extra_ally_id: opts.extraAllyId ? String(opts.extraAllyId) : null
+      });
+      if (!res || !res.ok || !res.battle) {
+        await appendGameLog(`[${fmtClock()}] 교전을 시작할 수 없다: ${res?.error || '서버 응답 오류'}`, true);
+        await reconcileRoomStateFromServer();
+        return;
+      }
+      sfx.battleStart();
+      await applyServerBattleUpdate(res.battle, true);
       return;
+    } finally {
+      _startingBattle = false;
     }
-    sfx.battleStart();
-    await applyServerBattleUpdate(res.battle, true);
-    return;
   }
 
   sfx.battleStart();
@@ -6163,11 +6273,24 @@ async function mEnemyTurn(singleStep = true) {
   if (modalState.mode !== 'battle' || modalState.isMultiBattle) return;
   const isLover = play.gameMode === 'lover';
 
+  const enNpcSt = getNpcState(modalState.enemyName);
+  const npcWeakCond = enNpcSt && ['부상', '피로'].includes(enNpcSt.condition);
+  const npcHitP = npcWeakCond ? 0.76 : 0.84;
+
   const aliveAllies = (modalState.allyFighters || []).filter(a => a && a.hp > 0);
   if (aliveAllies.length > 0 && modalState.enemyHp > 0 && Math.random() < 0.35) {
     await new Promise(r => setTimeout(r, 380));
     if (modalState.mode !== 'battle') return;
     const targetAlly = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
+    if (Math.random() > npcHitP) {
+      appendModalBattleLog(`${modalState.enemyName}이(가) ${isLover ? '연인' : '동료'} ${targetAlly.name}을(를) 노렸지만 빗나갔다!`);
+      renderModalBattleHp();
+      if (singleStep) {
+        modalState.busy = false;
+        renderModalBattleHp();
+      }
+      return;
+    }
     const enWepPow = getNpcWeaponPower(modalState.enemyName);
     const dmg = rollWeaponDamage(enWepPow.atk || 3, getNpcStrBonus(modalState.enemyName));
     targetAlly.hp = Math.max(0, targetAlly.hp - dmg);
@@ -6223,6 +6346,14 @@ async function mEnemyTurn(singleStep = true) {
     return;
   }
 
+  if (!modalState.ambush && Math.random() > npcHitP) {
+    appendModalBattleLog(`${modalState.enemyName}의 공격이 빗나갔다!`);
+    modalState.defending = false;
+    if (singleStep) modalState.busy = false;
+    renderModalBattleHp();
+    return;
+  }
+
   const enWep = getNpcWeaponPower(modalState.enemyName);
   let dmg = rollWeaponDamage(enWep.atk || 3, getNpcStrBonus(modalState.enemyName));
   if ((play.me.shield || 0) > 0) {
@@ -6241,7 +6372,7 @@ async function mEnemyTurn(singleStep = true) {
   triggerBattleShake();
 
   let statusTag = '';
-  if (play.me.hp > 0 && dmg > 0 && enWep.statusEffect && Math.random() < (enWep.statusChance || 0) * 0.7) {
+  if (play.me.hp > 0 && dmg > 0 && enWep.statusEffect && Math.random() < (enWep.statusChance || 0) * 0.5) {
     if (addMyCondition(enWep.statusEffect)) {
       statusTag = ` [${enWep.statusEffect} 발생!]`;
     }
@@ -6314,11 +6445,13 @@ async function mBattleCmd(cmd) {
 
   // 멀티플레이: Supabase 서버 RPC(rpc_battle_action) 단일 권한 처리
   if (modalState.isMultiBattle && modalState.battleId && !play.isSolo) {
+    if (modalState.rpcPending) return;
     const clash = activeZoneClashes[modalState.battleId];
     if (!clash || clash.ended) {
       closeCenterModal();
       return;
     }
+    modalState.rpcPending = true;
     modalState.busy = true;
     renderMultiBattleUI();
     const c = getPickedChar();
@@ -6326,63 +6459,77 @@ async function mBattleCmd(cmd) {
     const hNow = Math.floor((play.minutes % 1440) / 60);
     const isNight = !(hNow >= 6 && hNow < 18);
 
-    await syncMyCombatStateToDb();
-    const res = await callServerRpc('rpc_battle_action', {
-      p_battle_id: modalState.battleId,
-      p_actor_id: String(play.pid || ''),
-      p_cmd: cmd,
-      p_target_id: modalState.targetId ? String(modalState.targetId) : null,
-      p_extra: {
-        isNight,
-        day: play.day,
-        sleepMinutes: play.nightSleepMinutes || 0,
-        affinity: getAffinity(modalState.enemyName)
-      }
-    });
-
-    if (!res || !res.ok) {
-      modalState.busy = false;
-      if (res?.error) appendModalBattleLog(`※ ${res.error}`, false);
-      if (res?.battle) await applyServerBattleUpdate(res.battle, true);
-      else await reconcileRoomStateFromServer();
-      return;
-    }
-
-    if (cmd === 'atk') {
-      if (play.me.weapon && play.me.weapon.name && play.me.weapon.name !== '맨손') {
-        play.usedWeaponInCombat = true;
-      }
-      sfx.attack();
-      triggerBattleShake();
-      if (res.dura_used) {
-        const duraRes = consumeEquippedWeaponDurability(c);
-        if (duraRes.broke) {
-          appendModalBattleLog(`'${duraRes.brokenName}'의 내구도가 다해 부서졌다! 맨손이 되었다.`);
-          appendGameLog(`[${fmtClock()}] '${duraRes.brokenName}'의 내구도가 소진되어 파괴되었다.`, true);
-        } else if (duraRes.dura != null) {
-          appendModalBattleLog(`(${duraRes.name} 내구도 ${duraRes.dura}/${duraRes.maxDura})`, false);
+    try {
+      await syncMyCombatStateToDb();
+      const res = await callServerRpc('rpc_battle_action', {
+        p_battle_id: modalState.battleId,
+        p_actor_id: String(play.pid || ''),
+        p_cmd: cmd,
+        p_target_id: modalState.targetId ? String(modalState.targetId) : null,
+        p_extra: {
+          isNight,
+          day: play.day,
+          sleepMinutes: play.nightSleepMinutes || 0,
+          affinity: getAffinity(modalState.enemyName)
         }
-        await syncMyCombatStateToDb();
-        refreshGameUI();
-      }
-    }
+      });
 
-    if (res.battle) {
-      // 도주 성공 시 전투원 배열에서 내가 빠졌는지 확인
-      const stillIn = [...(res.battle.side_a || []), ...(res.battle.side_b || [])]
-        .some(x => String(x.id) === String(play.pid) || x.name === myName);
-      await applyServerBattleUpdate(res.battle, true);
-      if (cmd === 'flee' && !stillIn) {
-        play.fleeCount = (play.fleeCount || 0) + 1;
-        sfx.flee();
-        closedBattleIds.add(modalState.battleId);
-        closeCenterModal();
-        await appendGameLog(`[${fmtClock()}] 교전에서 도주에 성공했다.`);
-      } else if (cmd === 'giveup' && play.me.alive) {
-        play.deathReason = `${modalState.enemyName} 앞에서 저항 포기`;
-        closeCenterModal();
-        await handleMeDead(play.deathReason);
+      modalState.rpcPending = false;
+      if (!res || !res.ok) {
+        if (res?.error) appendModalBattleLog(`※ ${res.error}`, false);
+        if (res?.error && String(res.error).includes('이미 종료된 전투')) {
+          closedBattleIds.add(modalState.battleId);
+          closeCenterModal();
+          await reconcileRoomStateFromServer();
+          return;
+        }
+        if (res?.battle) await applyServerBattleUpdate(res.battle, true);
+        else {
+          renderMultiBattleUI();
+          await reconcileRoomStateFromServer();
+        }
+        return;
       }
+
+      if (cmd === 'atk') {
+        if (play.me.weapon && play.me.weapon.name && play.me.weapon.name !== '맨손') {
+          play.usedWeaponInCombat = true;
+        }
+        sfx.attack();
+        triggerBattleShake();
+        if (res.dura_used) {
+          const duraRes = consumeEquippedWeaponDurability(c);
+          if (duraRes.broke) {
+            appendModalBattleLog(`'${duraRes.brokenName}'의 내구도가 다해 부서졌다! 맨손이 되었다.`);
+            appendGameLog(`[${fmtClock()}] '${duraRes.brokenName}'의 내구도가 소진되어 파괴되었다.`, true);
+          } else if (duraRes.dura != null) {
+            appendModalBattleLog(`(${duraRes.name} 내구도 ${duraRes.dura}/${duraRes.maxDura})`, false);
+          }
+          await syncMyCombatStateToDb();
+          refreshGameUI();
+        }
+      }
+
+      if (res.battle) {
+        // 도주 성공 시 전투원 배열에서 내가 빠졌는지 확인
+        const stillIn = [...(res.battle.side_a || []), ...(res.battle.side_b || [])]
+          .some(x => String(x.id) === String(play.pid) || x.name === myName);
+        await applyServerBattleUpdate(res.battle, true);
+        if (cmd === 'flee' && !stillIn) {
+          play.fleeCount = (play.fleeCount || 0) + 1;
+          sfx.flee();
+          closedBattleIds.add(modalState.battleId);
+          closeCenterModal();
+          await appendGameLog(`[${fmtClock()}] 교전에서 도주에 성공했다.`);
+        } else if (cmd === 'giveup' && play.me.alive) {
+          play.deathReason = `${modalState.enemyName} 앞에서 저항 포기`;
+          closeCenterModal();
+          await handleMeDead(play.deathReason);
+        }
+      }
+    } finally {
+      modalState.rpcPending = false;
+      if (modalState.mode === 'battle' && modalState.isMultiBattle) renderMultiBattleUI();
     }
     return;
   }
@@ -6565,79 +6712,99 @@ async function confirmUseBattleItem(bagIdx) {
 
   // 멀티플레이: 가방 소비 후 서버 RPC(rpc_battle_action, 'item')로 턴 진행
   if (modalState.isMultiBattle && modalState.battleId && !play.isSolo) {
+    if (modalState.rpcPending) return;
     const clash = activeZoneClashes[modalState.battleId];
     if (!clash || clash.ended) { closeCenterModal(); return; }
+    modalState.rpcPending = true;
     renderMultiBattleUI();
 
-    if (usedType === 'smoke') {
-      if (it.uses && it.uses > 1) {
-        it.uses--;
-        it.desc = `★ 보급 · 전투 중 사용 시 즉시 도주 성공 (${it.uses}회)`;
-      } else {
-        play.me.bag.splice(bagIdx, 1);
+    try {
+      if (usedType === 'smoke') {
+        if (it.uses && it.uses > 1) {
+          it.uses--;
+          it.desc = `★ 보급 · 전투 중 사용 시 동료/연인과 함께 즉시 도주 성공 (${it.uses}회)`;
+        } else {
+          play.me.bag.splice(bagIdx, 1);
+        }
+        play.itemUseCount = (play.itemUseCount || 0) + 1;
+        play.smokeUseCount = (play.smokeUseCount || 0) + 1;
+        if (play.smokeUseCount >= 2) triggerMidMatchTitleToast('smoke_master');
+        const myTeamAllies = (modalState.mySide === 'A' ? (clash.sideA || []) : (clash.sideB || []))
+          .filter(x => x && (x.hp ?? 0) > 0 && String(x.id) !== String(play.pid) && (play.me.allies || []).includes(x.name))
+          .map(x => x.name);
+        await syncMyCombatStateToDb();
+        const res = await callServerRpc('rpc_battle_action', {
+          p_battle_id: modalState.battleId,
+          p_actor_id: String(play.pid || ''),
+          p_cmd: 'item',
+          p_target_id: null,
+          p_extra: {
+            itemType: 'smoke',
+            itemName: usedName,
+            day: play.day,
+            fleeWithTeam: true,
+            allyNames: play.me.allies || []
+          }
+        });
+        sfx.flee();
+        closedBattleIds.add(modalState.battleId);
+        if (res?.battle) await applyServerBattleUpdate(res.battle, false);
+        closeCenterModal();
+        const roleLblSm = play.gameMode === 'lover' ? '연인' : '동료';
+        const teamTxt = myTeamAllies.length ? `${roleLblSm}(${myTeamAllies.join('·')})과(와) 함께 ` : '';
+        await appendGameLog(`[${fmtClock()}] '${usedName}'을(를) 터뜨려 ${teamTxt}즉시 도주했다!`, true);
+        return;
       }
-      play.itemUseCount = (play.itemUseCount || 0) + 1;
-      await syncMyCombatStateToDb();
-      const res = await callServerRpc('rpc_battle_action', {
-        p_battle_id: modalState.battleId,
-        p_actor_id: String(play.pid || ''),
-        p_cmd: 'item',
-        p_target_id: null,
-        p_extra: { itemType: 'smoke', itemName: usedName, day: play.day }
-      });
-      sfx.flee();
-      closedBattleIds.add(modalState.battleId);
-      if (res?.battle) await applyServerBattleUpdate(res.battle, false);
-      closeCenterModal();
-      await appendGameLog(`[${fmtClock()}] '${usedName}'을(를) 터뜨려 즉시 도주했다!`, true);
-      return;
-    }
 
-    if (usedType === 'spray') {
-      modalState.sprayBonus = 0.45;
-      it.uses = (it.uses ?? 2) - 1;
-      play.itemUseCount = (play.itemUseCount || 0) + 1;
-      if (it.uses <= 0) play.me.bag.splice(bagIdx, 1);
-      else it.desc = `전투 중 사용 시 도주 성공률 +45% (${it.uses}회)`;
-      await syncMyCombatStateToDb();
-      const res = await callServerRpc('rpc_battle_action', {
-        p_battle_id: modalState.battleId,
-        p_actor_id: String(play.pid || ''),
-        p_cmd: 'item',
-        p_target_id: null,
-        p_extra: { itemType: 'spray', itemName: usedName, day: play.day }
-      });
-      if (res?.battle) await applyServerBattleUpdate(res.battle, true);
-      return;
-    }
+      if (usedType === 'spray') {
+        modalState.sprayBonus = 0.45;
+        it.uses = (it.uses ?? 2) - 1;
+        play.itemUseCount = (play.itemUseCount || 0) + 1;
+        if (it.uses <= 0) play.me.bag.splice(bagIdx, 1);
+        else it.desc = `전투 중 사용 시 도주 성공률 +45% (${it.uses}회)`;
+        await syncMyCombatStateToDb();
+        const res = await callServerRpc('rpc_battle_action', {
+          p_battle_id: modalState.battleId,
+          p_actor_id: String(play.pid || ''),
+          p_cmd: 'item',
+          p_target_id: null,
+          p_extra: { itemType: 'spray', itemName: usedName, day: play.day }
+        });
+        if (res?.battle) await applyServerBattleUpdate(res.battle, true);
+        return;
+      }
 
-    if (usedType === 'persuade') {
-      modalState.persuadeBonus = 0.40;
-      it.uses = (it.uses ?? 2) - 1;
-      play.itemUseCount = (play.itemUseCount || 0) + 1;
-      if (it.uses <= 0) play.me.bag.splice(bagIdx, 1);
-      else it.desc = `전투 중 사용 시 설득 성공률 +40% (${it.uses}회)`;
-      await syncMyCombatStateToDb();
+      if (usedType === 'persuade') {
+        modalState.persuadeBonus = 0.40;
+        it.uses = (it.uses ?? 2) - 1;
+        play.itemUseCount = (play.itemUseCount || 0) + 1;
+        if (it.uses <= 0) play.me.bag.splice(bagIdx, 1);
+        else it.desc = `전투 중 사용 시 설득 성공률 +40% (${it.uses}회)`;
+        await syncMyCombatStateToDb();
+        const res = await callServerRpc('rpc_battle_action', {
+          p_battle_id: modalState.battleId,
+          p_actor_id: String(play.pid || ''),
+          p_cmd: 'item',
+          p_target_id: null,
+          p_extra: { itemType: 'persuade', itemName: usedName, day: play.day }
+        });
+        if (res?.battle) await applyServerBattleUpdate(res.battle, true);
+        return;
+      }
+
+      await useBagItem(bagIdx);
       const res = await callServerRpc('rpc_battle_action', {
         p_battle_id: modalState.battleId,
         p_actor_id: String(play.pid || ''),
         p_cmd: 'item',
         p_target_id: null,
-        p_extra: { itemType: 'persuade', itemName: usedName, day: play.day }
+        p_extra: { itemType: usedType, itemName: usedName, day: play.day }
       });
       if (res?.battle) await applyServerBattleUpdate(res.battle, true);
-      return;
+    } finally {
+      modalState.rpcPending = false;
+      if (modalState.mode === 'battle' && modalState.isMultiBattle) renderMultiBattleUI();
     }
-
-    await useBagItem(bagIdx);
-    const res = await callServerRpc('rpc_battle_action', {
-      p_battle_id: modalState.battleId,
-      p_actor_id: String(play.pid || ''),
-      p_cmd: 'item',
-      p_target_id: null,
-      p_extra: { itemType: usedType, itemName: usedName, day: play.day }
-    });
-    if (res?.battle) await applyServerBattleUpdate(res.battle, true);
     return;
   }
 
@@ -6646,15 +6813,18 @@ async function confirmUseBattleItem(bagIdx) {
     const smName = it.name;
     if (it.uses && it.uses > 1) {
       it.uses--;
-      it.desc = `★ 보급 · 전투 중 사용 시 즉시 도주 성공 (${it.uses}회)`;
+      it.desc = `★ 보급 · 전투 중 사용 시 동료/연인과 함께 즉시 도주 성공 (${it.uses}회)`;
     } else {
       play.me.bag.splice(bagIdx, 1);
     }
     play.itemUseCount = (play.itemUseCount || 0) + 1;
     play.smokeUseCount = (play.smokeUseCount || 0) + 1;
     if (play.smokeUseCount >= 2) triggerMidMatchTitleToast('smoke_master');
+    const aliveTeamNames = (modalState.allyFighters || []).filter(a => a && a.hp > 0).map(a => a.name);
+    const roleLblSm = play.gameMode === 'lover' ? '연인' : '동료';
+    const teamTxt = aliveTeamNames.length ? `${roleLblSm}(${aliveTeamNames.join('·')})과(와) 함께 ` : '';
     sfx.flee();
-    appendModalBattleLog(`'${smName}'을(를) 터뜨려 즉시 도주했다!`);
+    appendModalBattleLog(`'${smName}'을(를) 터뜨려 ${teamTxt}즉시 도주했다!`);
     await new Promise(r => setTimeout(r, 380));
     closeCenterModal();
     return;
@@ -7185,7 +7355,23 @@ function startGameLoops() {
             const raider = raiders[Math.floor(Math.random() * raiders.length)];
             if (watchOvernight && guardState.myGuard) {
               play.nightGuardBlocked = true;
+              const myNmForGuard = getPickedChar()?.name || '동료';
               await appendGameLog(`[${fmtClock()}] 【불침번 경계】 ${guardState.myGuard}이(가) 잠든 사이 접근하던 ${raider.name}을(를) 쫓아냈다!`, true);
+              if (!play.isSolo && play.code && isHumanPlayerName(guardState.myGuard)) {
+                await sb.from('room_messages').insert([{
+                  room_code: play.code,
+                  sender: myNmForGuard,
+                  zone: play.me.zone,
+                  msg_type: 'p2p_evt',
+                  content: JSON.stringify({
+                    kind: 'guard_repelled',
+                    to: guardState.myGuard,
+                    sleeper: myNmForGuard,
+                    raider: raider.name,
+                    isLover: play.gameMode === 'lover'
+                  })
+                }]);
+              }
             } else {
               isSleepingNow = false;
               await appendGameLog(`[${fmtClock()}] 【야간 기습】 잠든 사이 ${raider.name}이(가) 덮쳐왔다!`, true);
@@ -7695,14 +7881,21 @@ function startGameLoops() {
         }
       }
 
-      // 돌발 시비 걸기 이벤트 (1일차 억제, 2일차 이후 점진 상승)
-      if (play.day >= 2 && play.me.alive && !isSleepingNow && !modalState.mode) {
+      // 돌발 시비 걸기 이벤트 (1일차 억제, 2일차 이후 완만한 상승 + 75초 쿨다운 + 공격적 성향/낮은 호감도 NPC만)
+      if (play.day >= 2 && play.me.alive && !isSleepingNow && !modalState.mode && (Date.now() - lastSuddenProvokeTs >= 75000)) {
         const aliveNowForProvoke = Math.max(1, play.players.filter(p => p.alive).length);
-        const lateSparseBoost = aliveNowForProvoke <= 14 ? 0.020 : 0;
-        const dayScale = Math.min(0.055, 0.005 + (play.day - 2) * 0.012 + lateSparseBoost);
+        const lateSparseBoost = aliveNowForProvoke <= 10 ? 0.004 : 0;
+        const dayScale = Math.min(0.014, 0.002 + (play.day - 2) * 0.003 + lateSparseBoost);
         if (Math.random() < dayScale) {
-          const bullies = play.players.filter(p => p.is_npc && p.alive && p.zone === play.me.zone && !play.me.allies.includes(p.name) && !inBattlePlayersSet.has(p.name));
+          const bullies = play.players.filter(p => {
+            if (!p.is_npc || !p.alive || p.zone !== play.me.zone || play.me.allies.includes(p.name) || inBattlePlayersSet.has(p.name)) return false;
+            if (getAffinity(p.name) >= 2) return false;
+            const meta = NPC_ROSTER.find(n => n.name === p.name);
+            if (meta && (meta.trait === '겁쟁이' || meta.trait === '이타적')) return false;
+            return true;
+          });
           if (bullies.length > 0) {
+            lastSuddenProvokeTs = Date.now();
             const bNpc = bullies[Math.floor(Math.random() * bullies.length)];
             openProvokeModal(bNpc.id);
           }
@@ -7844,18 +8037,18 @@ function calcDayNegotiateProb(c, npc) {
   const dex = c?.dex || 1;
   const trait = npc ? npc.trait : '';
   const traitMod = (trait === '겁쟁이' || trait === '이타적') ? 8 : ((trait === '호전적' || trait === '냉정형') ? -8 : 0);
-  const dayDecay = Math.max(0, (play.day - 2) * 7);
-  const raw = (isDrama ? 61 : 46) + (dex - 1) * 5 + traitMod - dayDecay;
-  return Math.max(12, Math.min(92, raw));
+  const dayDecay = Math.max(0, (play.day - 2) * 4);
+  const raw = (isDrama ? 63 : 48) + (dex - 1) * 5 + traitMod - dayDecay;
+  return Math.max(16, Math.min(92, raw));
 }
 
 function calcDayFleeProb(c) {
   const agi = c?.agi || 1;
   const clubBonus = c?.club === '육상부' ? 16 : 0;
   const tiredPen = hasCondition('피로') ? 12 : 0;
-  const dayDecay = Math.max(0, (play.day - 2) * 6);
-  const raw = 44 + (agi - 1) * 5 + clubBonus - tiredPen - dayDecay;
-  return Math.max(10, Math.min(88, raw));
+  const dayDecay = Math.max(0, (play.day - 2) * 4);
+  const raw = 46 + (agi - 1) * 5 + clubBonus - tiredPen - dayDecay;
+  return Math.max(14, Math.min(90, raw));
 }
 
 function openProvokeModal(targetId) {
@@ -8005,7 +8198,10 @@ function triggerSuddenEncounterEvent(hereOthers) {
   const target = hereOthers[Math.floor(Math.random() * hereOthers.length)];
   const zName = ISLAND_ZONES.find(z => z.id === play.me.zone)?.name || '이 구역';
 
-  if (hereOthers.length >= 2 && Math.random() < 0.45) {
+  const tNpcMeta = target.is_npc ? NPC_ROSTER.find(n => n.name === target.name) : null;
+  const canProvokeTarget = target.is_npc && play.day >= 2 && getAffinity(target.name) < 2 && !(tNpcMeta && (tNpcMeta.trait === '겁쟁이' || tNpcMeta.trait === '이타적'));
+  lastSuddenProvokeTs = Date.now();
+  if (hereOthers.length >= 2 && Math.random() < 0.40) {
     const others = hereOthers.filter(p => p.id !== target.id);
     const aggressor = others[Math.floor(Math.random() * others.length)];
     modalState.mode = 'sudden_rescue';
@@ -8022,7 +8218,7 @@ function triggerSuddenEncounterEvent(hereOthers) {
         <button type="button" class="modal-act-btn" onclick="resolveSuddenRescue(false)">조용히 물러난다</button>
       </div>
     `);
-  } else if (target.is_npc && play.day >= 2 && Math.random() < 0.55) {
+  } else if (canProvokeTarget && Math.random() < 0.35) {
     openProvokeModal(target.id);
   } else {
     const pairName = getNpcAllyPairName(target.name);
@@ -8084,15 +8280,21 @@ function pickZoneLootItem(zoneId) {
   if (['power', 'ruins', 'warehouse'].includes(zoneId)) nameList.push('수제 방패', '비상 무전기');
   if (['lighthouse', 'lab', 'clinic'].includes(zoneId)) nameList.push('비상 무전기', '호신용 스프레이');
   if (['old_school', 'dorm', 'shrine'].includes(zoneId)) nameList.push('★ 호소문');
+  // 식량이 전혀 없는 7개 구역에도 가벼운 식량 1종 소량 편입
+  if (['cliff', 'sea_cave', 'tomb'].includes(zoneId)) nameList.push('생수');
+  if (['clinic', 'lab'].includes(zoneId)) nameList.push('초콜릿');
+  if (['power', 'ruins'].includes(zoneId)) nameList.push('빵');
 
   const weighted = [];
   nameList.forEach(nm => {
     const meta = LOOT_ITEMS.find(i => i.name === nm);
+    if (meta && meta.type === 'break_letter' && play.gameMode !== 'adult') return;
+    if (meta && meta.type === 'break_ring' && play.gameMode !== 'lover') return;
     const isRare = nm.startsWith('★');
     let weight = 7;
     if (nm === '손전등') weight = 4;
     else if (isRare) weight = 1;
-    else if (meta && meta.type === 'food') weight = 7;
+    else if (meta && meta.type === 'food') weight = 9;
     else if (meta && meta.type === 'weapon') weight = 3;
     else if (meta && meta.type === 'heal') weight = 4;
 
@@ -8345,8 +8547,8 @@ async function startMoveToZone(nearest, skipGroupCheck = false, overrideSecs = n
       }
 
       const hereOthers = play.players.filter(p => p.alive && p.zone === destId && p.id !== play.pid && !inBattlePlayersSet.has(p.name) && !play.me.allies.includes(p.name));
-      const moveEncProb = play.day === 1 ? 0.03 : Math.min(0.45, 0.20 + (play.day - 2) * 0.07);
-      if (hereOthers.length >= 1 && !modalState.mode && Math.random() < moveEncProb) {
+      const moveEncProb = play.day === 1 ? 0.02 : Math.min(0.24, 0.11 + (play.day - 2) * 0.04);
+      if (hereOthers.length >= 1 && !modalState.mode && (Date.now() - lastSuddenProvokeTs >= 35000) && Math.random() < moveEncProb) {
         triggerSuddenEncounterEvent(hereOthers);
       }
 
@@ -8533,8 +8735,8 @@ async function actRefSearch() {
       if (play.me.hunger < 30) addMyCondition('굶주림');
 
       const hereOthers = play.players.filter(p => p.alive && p.zone === play.me.zone && p.id !== play.pid && !inBattlePlayersSet.has(p.name) && !play.me.allies.includes(p.name));
-      const searchEncProb = play.day === 1 ? 0.02 : Math.min(0.38, 0.16 + (play.day - 2) * 0.06);
-      if (hereOthers.length >= 1 && !modalState.mode && Math.random() < searchEncProb) {
+      const searchEncProb = play.day === 1 ? 0.02 : Math.min(0.20, 0.09 + (play.day - 2) * 0.03);
+      if (hereOthers.length >= 1 && !modalState.mode && (Date.now() - lastSuddenProvokeTs >= 35000) && Math.random() < searchEncProb) {
         triggerSuddenEncounterEvent(hereOthers);
         refreshGameUI();
         return;
@@ -10012,6 +10214,10 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   activeZoneClashes = {};
   activeServerBattles = {};
   renderedBattleSeqMap = {};
+  renderedBattleLogCountMap = {};
+  renderedBattleLastLogMap = {};
+  _startingBattle = false;
+  _lastMapRenderKey = '';
   lastWarnEvacuatedKey = '';
   clearPendingGroupMove();
   pendingIncomingMoveReq = null;
@@ -10159,6 +10365,7 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   isSleepingNow = false;
   sleepHealCarry = 0;
   lastDayPhase = 'day';
+  lastSuddenProvokeTs = 0;
 
   const { starterWep, starterFood, starterUtil } = pickRandomStarterGear(c);
   const startBag = [
@@ -10166,6 +10373,13 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
     ensureItemUid({ ...starterFood }),
     ensureItemUid({ ...starterUtil })
   ];
+  // 감염식(좀비모드)은 기본적으로 손전등 확정 지급
+  let grantedInfFlashlight = false;
+  if (play.gameMode === 'infection' && !startBag.some(it => it && it.name === '손전등')) {
+    const flRef = LOOT_ITEMS.find(x => x.name === '손전등') || { name: '손전등', type: 'gear', rare: false, desc: '밤 시간대 탐색 가능 · 야간 시야 확보' };
+    startBag.push(ensureItemUid({ ...flRef }));
+    grantedInfFlashlight = true;
+  }
 
   const strBonus = getStrBonus(c.str || 1);
   play.me = {
@@ -10245,7 +10459,8 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
 
   const startZoneName = ISLAND_ZONES.find(z => z.id === startZone)?.name || '폐교';
   await appendGameLog(`[${fmtClock()}] 【방송】 제 57회 ${modeStripLabel} 시뮬레이션을 시작합니다. (${startZoneName} 출발)`, true);
-  await appendGameLog(`[${fmtClock()}] 지급품: '${starterWep.name}', '${starterFood.name}', '${starterUtil.name}'을(를) 챙겼다.`);
+  const starterNamesTxt = `'${starterWep.name}', '${starterFood.name}', '${starterUtil.name}'${grantedInfFlashlight ? ", '손전등'" : ''}`;
+  await appendGameLog(`[${fmtClock()}] 지급품: ${starterNamesTxt}을(를) 챙겼다.`);
 
   if (play.gameMode === 'lover') {
     if (play.isSolo) {
@@ -10837,6 +11052,16 @@ function bindGameRealtime() {
               ? `연인 ${msg.sender}님이 곁에서 지켜주기로 했습니다!`
               : `동료 ${msg.sender}님이 불침번을 서주기로 했습니다!`;
             await appendGameLog(`[${fmtClock()}] ${guardRecvTxt}`, true);
+          } else if (ev.kind === 'guard_repelled') {
+            play.nightGuardBlocked = true;
+            sfx.beep();
+            const sleeperNm = ev.sleeper || msg.sender || '동료';
+            const raiderNm = ev.raider || '습격자';
+            const repelMsg = ev.isInfection
+              ? `【불침번 경고】 잠든 ${sleeperNm}님에게 접근한 감염자 [${raiderNm}]을(를) 발견하고 깨워 쫓아냈다!`
+              : `【불침번 경계】 잠든 ${sleeperNm}님에게 접근하던 ${raiderNm}을(를) 쫓아냈다!`;
+            await appendGameLog(`[${fmtClock()}] ${repelMsg}`, true);
+            refreshGameUI();
           } else if (ev.kind === 'break_req') {
             openIncomingBreakupModal(msg.sender, Boolean(ev.isLover));
           } else if (ev.kind === 'break_res') {
@@ -11030,9 +11255,14 @@ function refreshGameUI() {
   const isBare = !m.weapon.name || m.weapon.name === '맨손';
   const dRange = isBare ? { lo: 1 + strBonVal, hi: 1 + strBonVal } : weaponDamageRange(baseAtkVal, strBonVal);
   const atkLabel = dRange.lo === dRange.hi ? `피해 ${dRange.hi}` : `피해 ${dRange.lo}~${dRange.hi}`;
-  document.getElementById('refMyGearState').innerHTML = `
+  const gearEl = document.getElementById('refMyGearState');
+  const gearHtml = `
     <div>무기: ${esc(m.weapon.name)} (${atkLabel}, ${esc(m.weapon.kind)}${esc(effTxt)}${duraTxt})</div>
     <div>상태: ${esc(myCondDisplay)}</div>`;
+  if (gearEl && gearEl.dataset.baseKey !== gearHtml) {
+    gearEl.dataset.baseKey = gearHtml;
+    gearEl.innerHTML = gearHtml;
+  }
 
   document.getElementById('refBagTitle').textContent = `가방 (${m.bag.length}/${m.maxBag})`;
   const bagEl = document.getElementById('refBagList');
@@ -11108,7 +11338,7 @@ function refreshGameUI() {
         const avUrl = safeImgUrl(getParticipantAvatar(aName));
         const avHtml = avUrl ? `<img src="${avUrl}" alt="">` : esc(aName.slice(0, 1));
         const condBadge = (st.condition && st.condition !== '양호')
-          ? ` <span style="background:#234936;color:#eae2ce;padding:0 3px;font-size:9px;">${esc(st.condition)}</span>`
+          ? ` <span class="ref-cond-badge">${esc(st.condition)}</span>`
           : '';
         const npcWepTag = !isHuman ? ` · ${getNpcWeaponSpec(aName).name}` : '';
         const subRow = isHuman
@@ -11214,46 +11444,49 @@ function refreshGameUI() {
   document.getElementById('refBtnSuicide').disabled = !m.alive || play.finished || !m.weapon || m.weapon.name === '맨손';
 
   const nearEl = document.getElementById('refNearList');
-  nearEl.innerHTML = '';
 
   // 사망 후 실시간 관전 패널: 진행 중인 서버 전투 관전 + 전체 생존자 위치 현황
   if (!m.alive && !play.finished) {
     const liveBats = Object.values(activeServerBattles || {}).filter(b => b && b.status === 'active');
-    const batHtml = liveBats.length
-      ? liveBats.map(b => {
-          const zNm = ISLAND_ZONES.find(z => z.id === b.zone)?.name || b.zone || '섬';
-          const aNames = (b.side_a || []).filter(x => (x.hp ?? 0) > 0).map(x => x.name).join('·') || 'A측';
-          const bNames = (b.side_b || []).filter(x => (x.hp ?? 0) > 0).map(x => x.name).join('·') || 'B측';
-          return `
-            <div class="ref-near-entry" style="border-color:#eae2ce; background:#1b2642;">
-              <div class="ref-near-name" style="color:#eae2ce;">[교전] ${esc(zNm)}</div>
-              <div class="ref-near-sub" style="color:#c7d6f5;">${esc(aNames)} vs ${esc(bNames)}</div>
-              <div class="ref-near-btns">
-                <button type="button" class="ref-mini-btn" style="background:#eae2ce; color:#141c30; font-weight:bold;" onclick="openSpectatorBattleModal('${jsArg(b.id)}')">실시간 관전</button>
-              </div>
-            </div>`;
-        }).join('')
-      : `<div style="color:#8eb8ff;font-size:11px;margin-bottom:6px;">현재 진행 중인 교전이 없습니다.</div>`;
-
     const aliveAll = play.players
       .filter(p => p.alive && p.id !== play.pid)
       .sort((a, b) => Number(Boolean(a.is_npc)) - Number(Boolean(b.is_npc)));
-    const survHtml = aliveAll.map(p => {
-      const zNm = ISLAND_ZONES.find(z => z.id === p.zone)?.name || p.zone || '?';
-      const uTag = !p.is_npc ? ` <span style="color:#f5efe2;background:#293b66;padding:0 3px;font-size:9px;">유저</span>` : '';
-      const fTag = inBattlePlayersSet.has(p.name) ? ` <span style="color:#eae2ce;font-size:9px;">[교전]</span>` : '';
-      return `
-        <div class="ref-near-entry">
-          <div class="ref-near-name">${esc(p.name)}${uTag}${fTag} <span style="font-size:10px;color:#8eb8ff;">HP ${p.hp}/${MAX_HP}</span></div>
-          <div class="ref-near-sub">위치: ${esc(zNm)} · ${esc(p.club || '참가자')}</div>
-        </div>`;
-    }).join('');
+    const specKey = `spec|${liveBats.map(b => `${b.id}:${b.seq}`).join(',')}|${aliveAll.map(p => `${p.id}:${p.zone}:${p.hp}:${inBattlePlayersSet.has(p.name) ? 1 : 0}`).join(',')}`;
+    if (nearEl.dataset.renderKey !== specKey) {
+      nearEl.dataset.renderKey = specKey;
+      const batHtml = liveBats.length
+        ? liveBats.map(b => {
+            const zNm = ISLAND_ZONES.find(z => z.id === b.zone)?.name || b.zone || '섬';
+            const aNames = (b.side_a || []).filter(x => (x.hp ?? 0) > 0).map(x => x.name).join('·') || 'A측';
+            const bNames = (b.side_b || []).filter(x => (x.hp ?? 0) > 0).map(x => x.name).join('·') || 'B측';
+            return `
+              <div class="ref-near-entry" style="border-color:#eae2ce; background:#1b2642;">
+                <div class="ref-near-name" style="color:#eae2ce;">[교전] ${esc(zNm)}</div>
+                <div class="ref-near-sub" style="color:#c7d6f5;">${esc(aNames)} vs ${esc(bNames)}</div>
+                <div class="ref-near-btns">
+                  <button type="button" class="ref-mini-btn" style="background:#eae2ce; color:#141c30; font-weight:bold;" onclick="openSpectatorBattleModal('${jsArg(b.id)}')">실시간 관전</button>
+                </div>
+              </div>`;
+          }).join('')
+        : `<div style="color:#8eb8ff;font-size:11px;margin-bottom:6px;">현재 진행 중인 교전이 없습니다.</div>`;
 
-    nearEl.innerHTML = `
-      <div style="font-size:11px;font-weight:bold;color:#eae2ce;margin-bottom:4px;">■ 관전 · 진행 중인 교전 (${liveBats.length})</div>
-      ${batHtml}
-      <div style="font-size:11px;font-weight:bold;color:#8eb8ff;margin:6px 0 4px;">생존자 위치 (${aliveAll.length}명)</div>
-      ${survHtml || '<div style="color:#7d95c7;font-size:11px;">남은 생존자 없음</div>'}`;
+      const survHtml = aliveAll.map(p => {
+        const zNm = ISLAND_ZONES.find(z => z.id === p.zone)?.name || p.zone || '?';
+        const uTag = !p.is_npc ? ` <span style="color:#f5efe2;background:#293b66;padding:0 3px;font-size:9px;">유저</span>` : '';
+        const fTag = inBattlePlayersSet.has(p.name) ? ` <span style="color:#eae2ce;font-size:9px;">[교전]</span>` : '';
+        return `
+          <div class="ref-near-entry">
+            <div class="ref-near-name">${esc(p.name)}${uTag}${fTag} <span style="font-size:10px;color:#8eb8ff;">HP ${p.hp}/${MAX_HP}</span></div>
+            <div class="ref-near-sub">위치: ${esc(zNm)} · ${esc(p.club || '참가자')}</div>
+          </div>`;
+      }).join('');
+
+      nearEl.innerHTML = `
+        <div style="font-size:11px;font-weight:bold;color:#eae2ce;margin-bottom:4px;">■ 관전 · 진행 중인 교전 (${liveBats.length})</div>
+        ${batHtml}
+        <div style="font-size:11px;font-weight:bold;color:#8eb8ff;margin:6px 0 4px;">생존자 위치 (${aliveAll.length}명)</div>
+        ${survHtml || '<div style="color:#7d95c7;font-size:11px;">남은 생존자 없음</div>'}`;
+    }
     if (typeof renderTopUserStatusStrip === 'function') renderTopUserStatusStrip();
     return;
   }
@@ -11261,52 +11494,79 @@ function refreshGameUI() {
   const hereList = play.players
     .filter(p => p.alive && p.zone === m.zone && p.id !== play.pid)
     .sort((a, b) => Number(Boolean(a.is_npc)) - Number(Boolean(b.is_npc)));
-  if (!hereList.length) {
-    nearEl.innerHTML = '<div style="color:#7d95c7;font-size:11px;">아무도 없다</div>';
-  } else {
-    const isMedic = c && c.club === '보건부';
-    const joinBtnText = isLover ? '고백하기' : '동료 제안';
-    hereList.forEach(p => {
-      const isHuman = !p.is_npc;
-      const npcMeta = NPC_ROSTER.find(n => n.name === p.name);
-      const isAlly = m.allies.includes(p.name);
-      const isDramaClub = (c && c.club === '연극부');
-      const traitPart = (!isHuman && isDramaClub && npcMeta?.trait) ? ` · 성격 ${npcMeta.trait}` : '';
-      const userTag = isHuman ? ` <span style="color:#f5efe2;background:#293b66;padding:0 3px;font-size:9px;">유저</span>` : '';
-      const heartHtml = !isHuman ? `<span class="ref-hearts-dark">${renderHearts(getAffinity(p.name))}</span>` : '';
-      const avUrl = safeImgUrl(getParticipantAvatar(p.name));
-      const avMini = avUrl ? `<img src="${avUrl}" alt="" style="width:18px;height:18px;object-fit:cover;vertical-align:middle;margin-right:4px;border:1px solid #6f89bd;">` : '';
-      const isFighting = inBattlePlayersSet.has(p.name) || Boolean(humanStateMap[p.name]?.inBattle);
-      const npcPairName = !isHuman ? getNpcAllyPairName(p.name) : null;
-      const npcPairPart = (isLover && !isHuman && npcPairName) ? ` · 연인 ${npcPairName}` : '';
-      const targetHasAlly = Boolean((humanStateMap[p.name]?.allies?.length) || npcPairName);
-      const canProposeAlly = !isAlly && m.allies.length < MAX_ALLIES && !targetHasAlly;
+  const isMedic = Boolean(c && c.club === '보건부');
+  const isDramaClub = Boolean(c && c.club === '연극부');
+  const nearKey = `alive|${play.gameMode}|${nightNow ? 1 : 0}|${m.zone}|${locked ? 1 : 0}|${isLover ? 1 : 0}|${m.allies.join(',')}|${hereList.map(p => {
+    const isH = !p.is_npc;
+    const isF = inBattlePlayersSet.has(p.name) || Boolean(humanStateMap[p.name]?.inBattle);
+    const pairNm = !isH ? (getNpcAllyPairName(p.name) || '') : '';
+    const hasAl = Boolean((humanStateMap[p.name]?.allies?.length) || pairNm);
+    return `${p.id}:${p.hp}:${isF ? 1 : 0}:${!isH ? getAffinity(p.name) : 0}:${hasAl ? 1 : 0}:${pairNm}`;
+  }).join('|')}`;
 
-      const div = document.createElement('div');
-      div.className = 'ref-near-entry';
-      div.dataset.playerName = p.name;
-      div.innerHTML = `
-        <div class="ref-near-name">${avMini}${esc(p.name)}${userTag} <span style="font-size:10px;color:#8eb8ff;">HP ${p.hp}/${MAX_HP}</span></div>
-        <div class="ref-near-sub">${esc(p.club || '참가자')}${esc(traitPart)}${esc(npcPairPart)} ${heartHtml}</div>
-        <div class="ref-near-btns">
-          ${!isHuman ? `<button type="button" class="ref-mini-btn" ${locked ? 'disabled' : ''} onclick="talkNearNpc('${jsArg(p.name)}')">대화</button>` : ''}
-          <button type="button" class="ref-mini-btn" ${locked ? 'disabled' : ''} onclick="interactNearNpc('${jsArg(p.name)}', false)">${isAlly ? '메뉴' : '교류'}</button>
-          ${isMedic ? `<button type="button" class="ref-mini-btn" ${locked ? 'disabled' : ''} onclick="openMedicHealModal('${jsArg(p.name)}')">치료</button>` : ''}
-          ${canProposeAlly ? `<button type="button" class="ref-mini-btn" ${locked ? 'disabled' : ''} onclick="interactNearNpc('${jsArg(p.name)}', true)">${joinBtnText}</button>` : ''}
-          ${!isAlly ? `<button type="button" class="ref-mini-btn" ${locked || isFighting ? 'disabled' : ''} style="${isFighting ? 'opacity:0.45;cursor:not-allowed;' : ''}" onclick="startBattleModal('${jsArg(p.id)}')">${isFighting ? '교전중' : '공격'}</button>` : ''}
-        </div>`;
-      nearEl.appendChild(div);
-    });
+  if (nearEl.dataset.renderKey !== nearKey) {
+    nearEl.dataset.renderKey = nearKey;
+    nearEl.innerHTML = '';
+    if (!hereList.length) {
+      nearEl.innerHTML = '<div style="color:#7d95c7;font-size:11px;">아무도 없다</div>';
+    } else {
+      const joinBtnText = isLover ? '고백하기' : '동료 제안';
+      const frag = document.createDocumentFragment();
+      hereList.forEach(p => {
+        const isHuman = !p.is_npc;
+        const npcMeta = NPC_ROSTER.find(n => n.name === p.name);
+        const isAlly = m.allies.includes(p.name);
+        const traitPart = (!isHuman && isDramaClub && npcMeta?.trait) ? ` · 성격 ${npcMeta.trait}` : '';
+        const userTag = isHuman ? ` <span style="color:#f5efe2;background:#293b66;padding:0 3px;font-size:9px;">유저</span>` : '';
+        const heartHtml = !isHuman ? `<span class="ref-hearts-dark">${renderHearts(getAffinity(p.name))}</span>` : '';
+        const avUrl = safeImgUrl(getParticipantAvatar(p.name));
+        const avMini = avUrl ? `<img src="${avUrl}" alt="" style="width:18px;height:18px;object-fit:cover;vertical-align:middle;margin-right:4px;border:1px solid #6f89bd;">` : '';
+        const isFighting = inBattlePlayersSet.has(p.name) || Boolean(humanStateMap[p.name]?.inBattle);
+        const npcPairName = !isHuman ? getNpcAllyPairName(p.name) : null;
+        const npcPairPart = (isLover && !isHuman && npcPairName) ? ` · 연인 ${npcPairName}` : '';
+        const targetHasAlly = Boolean((humanStateMap[p.name]?.allies?.length) || npcPairName);
+        const canProposeAlly = !isAlly && m.allies.length < MAX_ALLIES && !targetHasAlly;
+
+        const div = document.createElement('div');
+        div.className = 'ref-near-entry';
+        div.dataset.playerName = p.name;
+        div.innerHTML = `
+          <div class="ref-near-name">${avMini}${esc(p.name)}${userTag} <span style="font-size:10px;color:#8eb8ff;">HP ${p.hp}/${MAX_HP}</span></div>
+          <div class="ref-near-sub">${esc(p.club || '참가자')}${esc(traitPart)}${esc(npcPairPart)} ${heartHtml}</div>
+          <div class="ref-near-btns">
+            ${!isHuman ? `<button type="button" class="ref-mini-btn" ${locked ? 'disabled' : ''} onclick="talkNearNpc('${jsArg(p.name)}')">대화</button>` : ''}
+            <button type="button" class="ref-mini-btn" ${locked ? 'disabled' : ''} onclick="interactNearNpc('${jsArg(p.name)}', false)">${isAlly ? '메뉴' : '교류'}</button>
+            ${isMedic ? `<button type="button" class="ref-mini-btn" ${locked ? 'disabled' : ''} onclick="openMedicHealModal('${jsArg(p.name)}')">치료</button>` : ''}
+            ${canProposeAlly ? `<button type="button" class="ref-mini-btn" ${locked ? 'disabled' : ''} onclick="interactNearNpc('${jsArg(p.name)}', true)">${joinBtnText}</button>` : ''}
+            ${!isAlly ? `<button type="button" class="ref-mini-btn" ${locked || isFighting ? 'disabled' : ''} style="${isFighting ? 'opacity:0.45;cursor:not-allowed;' : ''}" onclick="startBattleModal('${jsArg(p.id)}')">${isFighting ? '교전중' : '공격'}</button>` : ''}
+          </div>`;
+        frag.appendChild(div);
+      });
+      nearEl.appendChild(frag);
+    }
   }
   if (typeof renderTopUserStatusStrip === 'function') renderTopUserStatusStrip();
 }
 
-function drawIslandMap() {
+function drawIslandMap(force = false) {
   const cv = document.getElementById('islandCanvas');
   if (!cv) return;
   const dpr = window.devicePixelRatio || 1;
   const cssW = cv.clientWidth || 460;
   const cssH = cv.clientHeight || 254;
+  const isMono = currentUiTheme === 'mono';
+  const curH = Math.floor((play.minutes % 1440) / 60);
+  const isNight = !(curH >= 6 && curH < 18);
+  const activeBatZoneList = Object.values(activeServerBattles || {}).filter(b => b && b.status === 'active').map(b => b.zone).sort();
+  const supplyKey = (activeSupplyDrop && !activeSupplyDrop.claimed_by) ? activeSupplyDrop.zone : '';
+  const specCounts = !play.me.alive
+    ? ISLAND_ZONES.map(z => play.players.filter(p => p.alive && p.zone === z.id).length).join(',')
+    : '';
+  const mapKey = `${cssW}x${cssH}@${dpr}|${isMono ? 1 : 0}|${isNight ? 1 : 0}|${play.me.alive ? 1 : 0}|${play.me.zone}|${(play.banned || []).join(',')}|${(play.nextBanned || []).join(',')}|${supplyKey}|${activeBatZoneList.join(',')}|${specCounts}`;
+  if (!force && _lastMapRenderKey === mapKey && cv.width === Math.round(cssW * dpr) && cv.height === Math.round(cssH * dpr)) {
+    return;
+  }
+  _lastMapRenderKey = mapKey;
   if (cv.width !== Math.round(cssW * dpr) || cv.height !== Math.round(cssH * dpr)) {
     cv.width = Math.round(cssW * dpr);
     cv.height = Math.round(cssH * dpr);
@@ -11320,10 +11580,6 @@ function drawIslandMap() {
   const sx = cssW / 460;
   const sy = cssH / 244;
   const sMin = Math.min(sx, sy);
-
-  const isMono = currentUiTheme === 'mono';
-  const curH = Math.floor((play.minutes % 1440) / 60);
-  const isNight = !(curH >= 6 && curH < 18);
 
   cx.fillStyle = isMono ? '#E0E0DE' : (isNight ? '#eae2ce' : '#121a2e');
   cx.fillRect(0, 0, cssW, cssH);
@@ -11457,7 +11713,10 @@ function renderTopUserStatusStrip() {
   const strip = document.getElementById('refUserStatusStrip');
   if (!strip) return;
   if (play.isSolo) {
-    strip.innerHTML = '';
+    if (strip.dataset.renderKey !== 'solo') {
+      strip.dataset.renderKey = 'solo';
+      strip.innerHTML = '';
+    }
     return;
   }
   const c = getPickedChar();
@@ -11465,9 +11724,22 @@ function renderTopUserStatusStrip() {
   const myAllies = play.me.allies || [];
   const otherHumans = play.players.filter(p => !p.is_npc && p.name !== myName && !myAllies.includes(p.name));
   if (!otherHumans.length) {
-    strip.innerHTML = '';
+    if (strip.dataset.renderKey !== 'empty') {
+      strip.dataset.renderKey = 'empty';
+      strip.innerHTML = '';
+    }
     return;
   }
+
+  const stripKey = otherHumans.map(p => {
+    const st = getParticipantState(p.name);
+    const hp = typeof p.hp === 'number' ? p.hp : st.hp;
+    const alive = p.alive !== false && hp > 0;
+    const av = getParticipantAvatar(p.name);
+    return `${p.id}:${hp}:${alive ? 1 : 0}:${st.condition}:${av ? av.length : 0}`;
+  }).join('|');
+  if (strip.dataset.renderKey === stripKey) return;
+  strip.dataset.renderKey = stripKey;
 
   strip.innerHTML = otherHumans.map(p => {
     const st = getParticipantState(p.name);

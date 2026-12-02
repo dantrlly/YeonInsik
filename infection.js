@@ -441,10 +441,13 @@ function applyInfectionHosts(hostNames, initialList = null, silent = false) {
       infectionState.zombieHunger = 100;
       removeMyCondition('피로');
       removeMyCondition('굶주림');
-      // 낮에는 인간처럼 무기로 싸울 수 있도록 시작 무기는 유지하되, 좀비 전용 유틸 2종을 추가 지급
+      // 낮에는 인간처럼 무기로 싸울 수 있도록 시작 무기 + 기본 손전등은 유지하되, 좀비 전용 유틸 추가 지급
       const starterWepItem = (play.me.bag || []).find(it => it && it.type === 'weapon');
+      const flMeta = (Array.isArray(LOOT_ITEMS) && LOOT_ITEMS.find(x => x.name === '손전등'))
+        || { name: '손전등', type: 'gear', rare: false, desc: '밤 시간대 탐색 가능 · 야간 시야 확보' };
       play.me.bag = [
         ...(starterWepItem ? [starterWepItem] : []),
+        ensureItemUid({ ...flMeta }),
         ensureItemUid({ ...INFECTION_ZOMBIE_ITEMS[0] }),
         ensureItemUid({ ...INFECTION_ZOMBIE_ITEMS[3] }),
         ensureItemUid({ ...INFECTION_ZOMBIE_ITEMS[2] })
@@ -504,12 +507,12 @@ if (typeof pickZoneLootItem === 'function') {
 
     combined.forEach(nm => {
       const meta = findInfectionItemMeta(nm);
-      if (!meta || INFECTION_ZOMBIE_TRASH_TYPES.has(meta.type) || meta.type === 'escape_part') return;
+      if (!meta || INFECTION_ZOMBIE_TRASH_TYPES.has(meta.type) || meta.type === 'escape_part' || meta.type === 'break_ring' || meta.type === 'break_letter') return;
       if (INFECTION_CURE_CLUE_TYPES.has(meta.type) && destroyPenalty > 0 && Math.random() < destroyPenalty) return;
       if (meta.type === 'antivirus' && Math.random() > 0.35) return;
 
       let w = 4;
-      if (meta.type === 'food') w = 8;
+      if (meta.type === 'food') w = 9;
       else if (nm === '압박 지혈 패드' || nm === '지혈 스프레이') w = 4;
       else if (meta.type === 'heal') w = 3;
       else if (nm === '★ 백신 연구 일지' && (zoneId === 'lab' || zoneId === 'clinic')) w = 4;
@@ -1039,6 +1042,21 @@ async function handleSleepAmbushAgainstMe(zombieName) {
   if (guardName) {
     zSfx.ambush();
     await appendGameLog(`[${fmtClock()}] 【불침번 경고】 잠든 사이 감염자 [${zombieName}]이(가) 덮쳤으나, 불침번 [${guardName}]이(가) 깨워 대응할 틈을 벌었다!`, true);
+    if (!play.isSolo && play.code && isHumanPlayerName(guardName)) {
+      await sb.from('room_messages').insert([{
+        room_code: play.code,
+        sender: myName,
+        zone: play.me.zone,
+        msg_type: 'p2p_evt',
+        content: JSON.stringify({
+          kind: 'guard_repelled',
+          to: guardName,
+          sleeper: myName,
+          raider: zombieName,
+          isInfection: true
+        })
+      }]);
+    }
     const zRow = play.players.find(p => p.name === zombieName && p.alive);
     if (zRow) await openNpcZombieChaseModal(zRow);
     return;
@@ -2102,7 +2120,7 @@ if (typeof useBagItem === 'function') {
         play.me.bag = play.me.bag.filter(b => b && !INFECTION_ZOMBIE_TRASH_TYPES.has(b.type));
 
         // 인간 복귀 시 기본 생존 보급 지급 (가방 여유 칸에 맞춰 단검/빵/붕대 지급)
-        const starterSupplies = ['단검', '빵', '붕대'].map(nm => LOOT_ITEMS.find(x => x.name === nm)).filter(Boolean);
+        const starterSupplies = ['단검', '빵', '붕대', '손전등'].map(nm => LOOT_ITEMS.find(x => x.name === nm)).filter(Boolean);
         for (const sup of starterSupplies) {
           if (play.me.bag.length < play.me.maxBag) play.me.bag.push(ensureItemUid({ ...sup }));
         }
@@ -2344,7 +2362,7 @@ async function handleIncomingInfectionEvent(ev) {
       ...(humanStateMap[ev.name] || {}),
       hp: ev.hp, alive: ev.alive, isFleeing: ev.isFleeing,
       isVirusPositive: ev.isVirusPositive, deadAsZombie: ev.deadAsZombie,
-      hunger: ev.deadAsZombie ? 0 : (ev.zombieHunger ?? humanStateMap[ev.name]?.hunger),
+      zombieHunger: ev.deadAsZombie ? 0 : (ev.zombieHunger ?? humanStateMap[ev.name]?.zombieHunger),
       guardingFor: ev.guardingFor
     };
     if (typeof ev.myZombieSlainCount === 'number') {
@@ -2614,16 +2632,37 @@ function buildInfectionExportSummaryHtml(cause) {
 // =========================================================================
 if (typeof drawIslandMap === 'function') {
   const _origDrawMapInf = drawIslandMap;
-  drawIslandMap = function () {
-    _origDrawMapInf();
-    if (play.gameMode !== 'infection') return;
+  let _lastInfMapOverlayKey = '';
+  drawIslandMap = function (force = false) {
+    if (play.gameMode !== 'infection') {
+      _lastInfMapOverlayKey = '';
+      return _origDrawMapInf(force);
+    }
     const cv = document.getElementById('islandCanvas');
     if (!cv) return;
+    const isMono = document.body.classList.contains('theme-mono');
+    const amIZ = amIActiveZombieNow();
+    const myName = getPickedChar()?.name;
+    const smellZones = new Set();
+    if (amIZ) {
+      play.players.forEach(p => {
+        if (!p.alive || (p.hp ?? MAX_HP) <= 0 || p.name === myName || infectionState.infectedPool.has(p.name)) return;
+        if ((p.hp ?? MAX_HP) <= 4) smellZones.add(p.zone);
+      });
+    }
+    const barKey = Object.entries(infectionState.barricades || {}).filter(([, v]) => v > 0).map(([k, v]) => `${k}:${v}`).sort().join(',');
+    const smellKey = Array.from(smellZones).sort().join(',');
+    const curH = Math.floor((play.minutes % 1440) / 60);
+    const isNight = !(curH >= 6 && curH < 18);
+    const infKey = `${cv.clientWidth || 460}x${cv.clientHeight || 254}|${isMono ? 1 : 0}|${isNight ? 1 : 0}|${play.me.alive ? 1 : 0}|${play.me.zone}|${(play.banned || []).join(',')}|${(play.nextBanned || []).join(',')}|${barKey}|${amIZ ? 1 : 0}|${smellKey}`;
+    if (!force && _lastInfMapOverlayKey === infKey) return;
+    _lastInfMapOverlayKey = infKey;
+
+    _origDrawMapInf(true);
     const dpr = window.devicePixelRatio || 1;
     const sx = (cv.clientWidth || 460) / 460;
     const sy = (cv.clientHeight || 254) / 244;
     const cx = cv.getContext('2d');
-    const isMono = document.body.classList.contains('theme-mono');
     cx.save();
     cx.scale(dpr, dpr);
 
@@ -2635,13 +2674,7 @@ if (typeof drawIslandMap === 'function') {
       }
     });
 
-    if (amIActiveZombieNow()) {
-      const myName = getPickedChar()?.name;
-      const smellZones = new Set();
-      play.players.forEach(p => {
-        if (!p.alive || (p.hp ?? MAX_HP) <= 0 || p.name === myName || infectionState.infectedPool.has(p.name)) return;
-        if ((p.hp ?? MAX_HP) <= 4) smellZones.add(p.zone);
-      });
+    if (amIZ) {
       smellZones.forEach(zid => {
         const z = ISLAND_ZONES.find(x => x.id === zid);
         if (!z || play.banned.includes(z.id)) return;
@@ -2666,13 +2699,32 @@ if (typeof renderTopUserStatusStrip === 'function') {
     if (play.gameMode !== 'infection') return _origRenderStripInf();
     const strip = document.getElementById('refUserStatusStrip');
     if (!strip) return;
-    if (play.isSolo) { strip.innerHTML = ''; return; }
+    if (play.isSolo) {
+      if (strip.dataset.renderKey !== 'inf_solo') { strip.dataset.renderKey = 'inf_solo'; strip.innerHTML = ''; }
+      return;
+    }
     const myName = getPickedChar()?.name;
     const myAllies = play.me.allies || [];
     const others = (play.players || []).filter(p => !p.is_npc && p.name !== myName && !myAllies.includes(p.name));
-    if (!others.length) { strip.innerHTML = ''; return; }
+    if (!others.length) {
+      if (strip.dataset.renderKey !== 'inf_empty') { strip.dataset.renderKey = 'inf_empty'; strip.innerHTML = ''; }
+      return;
+    }
 
     const amIInfViewer = infectionState.myRole === 'infected';
+    const infStripKey = `inf|${amIInfViewer ? 1 : 0}|` + others.map(p => {
+      const hSync = humanStateMap[p.name] || {};
+      const isExt = infectionState.deadAsZombie.has(p.name) || Boolean(hSync.deadAsZombie);
+      const hp = typeof p.hp === 'number' ? p.hp : (typeof hSync.hp === 'number' ? hSync.hp : MAX_HP);
+      const alive = !isExt && p.alive !== false && hSync.alive !== false && hp > 0;
+      const isRev = (amIInfViewer && infectionState.infectedPool.has(p.name)) || infectionState.revealedInfected.has(p.name);
+      const isFl = infectionState.fleeingUsers.has(p.name) || Boolean(hSync.isFleeing);
+      const zH = isRev ? Math.max(0, Math.min(100, Number(hSync.zombieHunger ?? hSync.hunger ?? 100))) : 0;
+      return `${p.id}:${hp}:${alive ? 1 : 0}:${isExt ? 1 : 0}:${isRev ? 1 : 0}:${isFl ? 1 : 0}:${zH}`;
+    }).join('|');
+    if (strip.dataset.renderKey === infStripKey) return;
+    strip.dataset.renderKey = infStripKey;
+
     strip.innerHTML = others.map(p => {
       const hSync = humanStateMap[p.name] || {};
       const isExt = infectionState.deadAsZombie.has(p.name) || Boolean(hSync.deadAsZombie);
@@ -2690,7 +2742,7 @@ if (typeof renderTopUserStatusStrip === 'function') {
         pct = 0;
         label = isExt ? '소멸 (탈락)' : '사망 (탈락)';
       } else if (isRevealedZ) {
-        const zH = Math.max(0, Math.min(100, Number(hSync.hunger ?? 100)));
+        const zH = Math.max(0, Math.min(100, Number(hSync.zombieHunger ?? hSync.hunger ?? 100)));
         pct = zH;
         fillCls = 'ref-user-pill-fill inf-zomb-pill';
         label = `감염체 · 허기 ${zH}/100`;
@@ -2778,11 +2830,12 @@ if (typeof refreshGameUI === 'function') {
       const boundLeft = myName ? (infectionState.boundZombies[myName] || 0) : 0;
       const boundTxt = boundLeft > 0 ? ` · 포박(${boundLeft}h)` : '';
 
-      if (amIActiveZ) {
-        gearEl.innerHTML = `<div>진영: ${roleSpan}${boundTxt}</div><div>상태: 야간 변이체</div>`;
-      } else {
-        const cleanBase = gearEl.innerHTML.replace(/<div[^>]*>진영:[\s\S]*?<\/div>/g, '');
-        gearEl.innerHTML = `<div>진영: ${roleSpan}${incTxt}${barTxt}${guardTxt}</div>` + cleanBase;
+      const nextGearHtml = amIActiveZ
+        ? `<div>진영: ${roleSpan}${boundTxt}</div><div>상태: 야간 변이체</div>`
+        : `<div>진영: ${roleSpan}${incTxt}${barTxt}${guardTxt}</div>` + (gearEl.dataset.baseKey || gearEl.innerHTML.replace(/<div[^>]*>진영:[\s\S]*?<\/div>/g, ''));
+      if (gearEl.dataset.infKey !== nextGearHtml) {
+        gearEl.dataset.infKey = nextGearHtml;
+        gearEl.innerHTML = nextGearHtml;
       }
     }
 
@@ -2867,22 +2920,25 @@ if (typeof refreshGameUI === 'function') {
             ? `<button type="button" class="ref-mini-btn" disabled style="opacity:0.5;">숨 고르기 (${cdLeft}s)</button>`
             : `<button type="button" class="ref-mini-btn inf-btn-alert" onclick="startBattleModal('${jsArg(p.id)}')">${isChase ? '추격 덮치기' : '덮치기'}</button>`;
         }
-      } else if (!isSleepingNow && btns && !btns.querySelector('.z-guard-btn')) {
-        const gReq = document.createElement('button');
-        gReq.type = 'button';
-        gReq.className = 'ref-mini-btn z-guard-btn';
+      } else if (!isSleepingNow && btns) {
+        let gReq = btns.querySelector('.z-guard-req-btn');
+        if (!gReq) {
+          gReq = document.createElement('button');
+          gReq.type = 'button';
+          gReq.className = 'ref-mini-btn z-guard-btn z-guard-req-btn';
+          gReq.onclick = () => requestNonAllyGuard(p.name);
+          btns.appendChild(gReq);
+          if (isHumanPlayerName(p.name)) {
+            const gOff = document.createElement('button');
+            gOff.type = 'button';
+            gOff.className = 'ref-mini-btn z-guard-btn z-guard-off-btn';
+            gOff.textContent = '불침번 서주기';
+            gOff.onclick = () => offerNonAllyGuard(p.name);
+            btns.appendChild(gOff);
+          }
+        }
         gReq.textContent = guardState.myGuard === p.name ? '불침번 중' : '불침번 부탁';
         gReq.disabled = guardState.myGuard === p.name;
-        gReq.onclick = () => requestNonAllyGuard(p.name);
-        btns.appendChild(gReq);
-        if (isHumanPlayerName(p.name)) {
-          const gOff = document.createElement('button');
-          gOff.type = 'button';
-          gOff.className = 'ref-mini-btn z-guard-btn';
-          gOff.textContent = '불침번 서주기';
-          gOff.onclick = () => offerNonAllyGuard(p.name);
-          btns.appendChild(gOff);
-        }
       }
     });
   };

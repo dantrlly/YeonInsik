@@ -363,6 +363,7 @@ background: #293b66; color: #dce8ff; border: 1px solid #6f89bd;
 }
 .wait-badge.host { background: #eae2ce; color: #141c30; border-color: #eae2ce; }
 .wait-badge.ready { background: #234936; color: #eae2ce; border-color: #8eb8ff; }
+.ref-cond-badge { background: #234936; color: #eae2ce; padding: 0 3px; font-size: 9px; display: inline-block; }
 .wait-status-sub { text-align: center; font-size: 12px; color: #9ab4e6; margin: 10px 0 6px; }
 .wait-chat-box {
 background: #0e1424; border: 2px solid #6f89bd;
@@ -905,6 +906,14 @@ body.theme-mono [style*="background: #293b66"] {
 background: #D6D6D3 !important;
 color: #2D2D2D !important;
 border-color: #2D2D2D !important;
+}
+body.theme-mono .ref-cond-badge,
+body.theme-mono .wait-badge.ready,
+body.theme-mono [style*="background:#234936"],
+body.theme-mono [style*="background: #234936"] {
+background: #2D2D2D !important;
+color: #E0E0DE !important;
+border: 1px solid #2D2D2D !important;
 }
 
 body.theme-mono .frame-box,
