@@ -786,10 +786,13 @@ font-size: 28px; letter-spacing: 6px;
 .report-backdrop {
 position: fixed; inset: 0; background: rgba(8, 12, 22, 0.88);
 display: none; align-items: center; justify-content: center; z-index: 70; padding: 14px;
+overflow-y: auto;
 }
 .report-backdrop.open { display: flex; }
 .report-card {
-position: relative; width: 620px; max-width: 100%; background: #eae2ce; color: #141c30;
+position: relative; width: 620px; max-width: 100%; max-height: calc(100vh - 28px);
+overflow-y: auto; overscroll-behavior: contain;
+background: #eae2ce; color: #141c30;
 border: 3px solid #141c30; box-shadow: 0 0 0 3px #eae2ce; padding: 16px;
 }
 .report-title {

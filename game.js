@@ -1977,7 +1977,7 @@ function openPickerView() {
   showView('viewPicker');
 }
 
-function getPickedChar() { return charList.find(c => c.id === pickedCharId) || null; }
+function getPickedChar() { return charList.find(c => String(c.id) === String(pickedCharId)) || null; }
 
 function parseCharMeta(c) {
   const emptyCounts = { top3: 0, top5: 0, adultWins: 0, loverWins: 0, deaths: 0, totalKills: 0, bareKills: 0 };
@@ -2457,23 +2457,10 @@ async function insertMatchedNpcs(code, playerCount = 1, modeNow = 'adult') {
 
   const npcPairs = [];
   let soloPartnerName = null;
-  if (modeNow === 'lover') {
-    const shuffledZones = [...ISLAND_ZONES].sort(() => Math.random() - 0.5);
-    let startIdx = 0;
-    if (safePlayers === 1 && roster.length > 0) {
-      // 솔로 연인식: 첫 NPC는 플레이어와 폐교에서 함께 시작, 나머지 30명은 모두 2인 1조 연인으로 짝지어 배치
-      roster[0].zone = 'old_school';
-      soloPartnerName = roster[0].name;
-      startIdx = 1;
-    }
-    let zCursor = 0;
-    for (let i = startIdx; i + 1 < roster.length; i += 2) {
-      const pairZone = shuffledZones[zCursor % shuffledZones.length].id;
-      zCursor++;
-      roster[i].zone = pairZone;
-      roster[i + 1].zone = pairZone;
-      npcPairs.push([roster[i].name, roster[i + 1].name]);
-    }
+  if (modeNow === 'lover' && safePlayers === 1 && roster.length > 0) {
+    // 솔로 연인식: 첫 NPC 1명만 플레이어와 폐교에서 연인으로 시작, 나머지 NPC는 모두 단독 행동
+    roster[0].zone = 'old_school';
+    soloPartnerName = roster[0].name;
   }
 
   await sb.from('room_players').insert(roster.map(n => {
@@ -9042,7 +9029,8 @@ function resetChatInputForNewMatch() {
 }
 
 async function handleMeDead(reason) {
-  if (!play.me.alive && !play.finished) return;
+  if (play.deadHandled) return;
+  play.deadHandled = true;
   play.me.alive = false;
   play.me.hp = 0;
   const finalCause = reason || play.deathReason || '사망';
@@ -9318,21 +9306,25 @@ async function recordCharResult(rankNum, isWin) {
   if (play.recordedFinish) return;
   play.recordedFinish = true;
   const c = getPickedChar();
-  if (!c) return;
+  if (!c) {
+    console.warn('[recordCharResult] picked character not found:', pickedCharId);
+    return;
+  }
 
-  const isInfNonFirst = (play.gameMode === 'infection' && !(isWin && rankNum === 1));
+  const safeRank = Math.max(1, Math.min(TARGET_HEADCOUNT, Math.round(Number(rankNum) || TARGET_HEADCOUNT)));
+  const isInfNonFirst = (play.gameMode === 'infection' && !(isWin && safeRank === 1));
   const nextPlays = isInfNonFirst ? (c.plays || 0) : ((c.plays || 0) + 1);
   const nextWins = isInfNonFirst ? (c.wins || 0) : ((c.wins || 0) + (isWin ? 1 : 0));
   const nextBest = isInfNonFirst
     ? (c.best_rank || null)
-    : (c.best_rank ? Math.min(c.best_rank, rankNum) : rankNum);
+    : (c.best_rank ? Math.min(c.best_rank, safeRank) : safeRank);
 
   const meta = parseCharMeta(c);
   if (!isInfNonFirst) {
-    meta.ranks.unshift(rankNum);
+    meta.ranks.unshift(safeRank);
     meta.counts = meta.counts || { top3: 0, top5: 0, adultWins: 0, loverWins: 0, deaths: 0, totalKills: 0, bareKills: 0 };
-    if (rankNum <= 3) meta.counts.top3 = (meta.counts.top3 || 0) + 1;
-    if (rankNum <= 5) meta.counts.top5 = (meta.counts.top5 || 0) + 1;
+    if (safeRank <= 3) meta.counts.top3 = (meta.counts.top3 || 0) + 1;
+    if (safeRank <= 5) meta.counts.top5 = (meta.counts.top5 || 0) + 1;
     if (isWin && play.gameMode === 'adult') meta.counts.adultWins = (meta.counts.adultWins || 0) + 1;
     if (isWin && play.gameMode === 'lover') meta.counts.loverWins = (meta.counts.loverWins || 0) + 1;
     if (!isWin) meta.counts.deaths = (meta.counts.deaths || 0) + 1;
@@ -9341,7 +9333,7 @@ async function recordCharResult(rankNum, isWin) {
   }
 
   const prevOwned = new Set(meta.titles || []);
-  const newlyEarned = evaluateUnlockedTitleIds(rankNum, isWin, play.deathReason, nextPlays, nextWins, meta.counts);
+  const newlyEarned = evaluateUnlockedTitleIds(safeRank, isWin, play.deathReason, nextPlays, nextWins, meta.counts);
   const mergedTitles = new Set([...(meta.titles || []), ...newlyEarned]);
   if (mergedTitles.size >= 50 && !mergedTitles.has('title_collector_50')) {
     mergedTitles.add('title_collector_50');
@@ -9360,18 +9352,30 @@ async function recordCharResult(rankNum, isWin) {
 
   if (isInfNonFirst) {
     if (brandNew.length > 0) {
-      await sb.from('user_characters').update({ title: serializedMeta }).eq('id', c.id);
-      c.title = serializedMeta;
+      let { error } = await sb.from('user_characters').update({ title: serializedMeta }).eq('id', c.id);
+      if (error) {
+        console.error('[recordCharResult:infTitle]', error);
+        const retry = await sb.from('user_characters').update({ title: serializedMeta }).eq('id', c.id);
+        error = retry.error;
+      }
+      if (!error) c.title = serializedMeta;
     }
     return;
   }
 
-  await sb.from('user_characters').update({
+  const savePayload = {
     plays: nextPlays,
     wins: nextWins,
     best_rank: nextBest,
     title: serializedMeta
-  }).eq('id', c.id);
+  };
+  let { error } = await sb.from('user_characters').update(savePayload).eq('id', c.id);
+  if (error) {
+    console.error('[recordCharResult]', error);
+    const retry = await sb.from('user_characters').update(savePayload).eq('id', c.id);
+    error = retry.error;
+    if (error) console.error('[recordCharResult:retry]', error);
+  }
 
   c.plays = nextPlays;
   c.wins = nextWins;
@@ -9381,6 +9385,12 @@ async function recordCharResult(rankNum, isWin) {
 
 async function finishAndCleanupRoom(label, cause = '생존 종료', rankNum = 1, openReportNow = true) {
   if (play.finished) return;
+  const finalCausePre = play.deathReason || cause;
+  const finalRankPre = play.deathRank || rankNum;
+  if (!play.recordedFinish) {
+    const inferredWin = (finalRankPre === 1 && play.me.alive && !String(finalCausePre).includes('고독한 신부') && !String(finalCausePre).includes('패배'));
+    await recordCharResult(finalRankPre, inferredWin);
+  }
   const codeSnap = play.code;
   const wasSolo = play.isSolo;
   const wasHost = play.host;
@@ -9540,7 +9550,7 @@ function openResultReport(cause, rankNum) {
   const eqTitleTxt = getEquippedTitleText(c);
   const newTitles = Array.isArray(play.newUnlockedTitles) ? play.newUnlockedTitles : [];
   const newTitlesHtml = newTitles.length
-    ? `<div style="border:2px solid currentColor;padding:7px 9px;font-size:11px;line-height:1.5;margin-bottom:8px;">
+    ? `<div style="border:2px solid currentColor;padding:7px 9px;font-size:11px;line-height:1.5;margin-bottom:8px;max-height:110px;overflow-y:auto;">
          <div style="font-weight:bold;margin-bottom:3px;">[신규 칭호 획득 · ${newTitles.length}종]</div>
          ${newTitles.map(t => `<div>· <strong>${esc(t.name)}</strong> — ${esc(t.desc)}</div>`).join('')}
        </div>`
@@ -10288,6 +10298,7 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   play.actionTargetZone = null;
   play.actionSec = 0;
   play.recordedFinish = false;
+  play.deadHandled = false;
   play.deathReason = null;
   play.deathRank = null;
   play.nightSleepMinutes = 0;
@@ -10445,15 +10456,7 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
   npcAlliances = [];
   npcStateMap = {};
   const npcs = play.players.filter(p => p.is_npc && p.alive).map(p => p.name);
-  if (play.gameMode === 'lover') {
-    if (Array.isArray(resolvedNpcAlliances) && resolvedNpcAlliances.length > 0) {
-      npcAlliances = resolvedNpcAlliances.map(pair => [pair[0], pair[1]]);
-    } else {
-      const excluded = opts.soloPartnerName ? new Set([opts.soloPartnerName]) : new Set();
-      const pairable = npcs.filter(nm => !excluded.has(nm));
-      for (let i = 0; i + 1 < pairable.length; i += 2) npcAlliances.push([pairable[i], pairable[i + 1]]);
-    }
-  } else {
+  if (play.gameMode !== 'lover') {
     for (let i = 0; i + 1 < npcs.length; i += 6) npcAlliances.push([npcs[i], npcs[i + 1]]);
   }
 
@@ -10467,26 +10470,12 @@ async function launchPlay(code, isHost, c, spawnNpcCount = null, isSolo = false,
       const npcsOnly = play.players.filter(p => p.alive && p.id !== play.pid);
       if (npcsOnly.length > 0) {
         const partner = (opts.soloPartnerName && npcsOnly.find(p => p.name === opts.soloPartnerName))
-          || npcsOnly.find(p => !getNpcAllyPairName(p.name))
           || npcsOnly[Math.floor(Math.random() * npcsOnly.length)];
         if (partner.zone !== 'old_school') {
           partner.zone = 'old_school';
-          await sb.from('room_players').update({ zone: 'old_school' }).eq('id', partner.id);
+          if (!play.isSolo) await sb.from('room_players').update({ zone: 'old_school' }).eq('id', partner.id);
         }
-        // 혹시 npcAlliances에 내 파트너가 섞였다면 제거하고, 나머지 NPC 전원이 짝을 이루도록 보장
-        npcAlliances = npcAlliances.filter(([a, b]) => a !== partner.name && b !== partner.name);
-        if (npcAlliances.length === 0) {
-          const restNpcs = npcsOnly.filter(p => p.id !== partner.id);
-          const shuffledZ = [...ISLAND_ZONES].sort(() => Math.random() - 0.5);
-          for (let i = 0; i + 1 < restNpcs.length; i += 2) {
-            const zId = shuffledZ[Math.floor(i / 2) % shuffledZ.length].id;
-            restNpcs[i].zone = zId;
-            restNpcs[i + 1].zone = zId;
-            npcAlliances.push([restNpcs[i].name, restNpcs[i + 1].name]);
-            await sb.from('room_players').update({ zone: zId }).eq('id', restNpcs[i].id);
-            await sb.from('room_players').update({ zone: zId }).eq('id', restNpcs[i + 1].id);
-          }
-        }
+        npcAlliances = [];
 
         play.me.allies = [partner.name];
         play.me.selectedAlly = partner.name;
@@ -10838,8 +10827,9 @@ function bindGameRealtime() {
           play.players[idx] = updated;
           if (String(updated.id) === String(play.pid)) {
             if (typeof updated.hp === 'number') play.me.hp = updated.hp;
-            if (typeof updated.alive === 'boolean' && !updated.alive && play.me.alive) {
-              play.me.alive = false;
+            if (typeof updated.alive === 'boolean' && !updated.alive && !play.deadHandled && !play.finished) {
+              await handleMeDead(play.deathReason || '치명상');
+              return;
             }
           }
           if (!play.me.alive && !play.finished) {
