@@ -1738,24 +1738,31 @@ async function submitAuthView() {
   const msg = document.getElementById('authStatusMsg');
   if (!/^[A-Za-z0-9]+$/.test(id)) { msg.textContent = '아이디는 영문·숫자만 입력하세요.'; return; }
   if (!/^[0-9]{4}$/.test(pw)) { msg.textContent = '비밀번호는 숫자 4자리여야 합니다.'; return; }
+  if (!sb) { msg.textContent = '서버 클라이언트를 불러오지 못했습니다. 새로고침해 주세요.'; return; }
 
-  if (authMode === 'signup') {
-    const { data: dup } = await sb.from('game_users').select('id').eq('username', id).maybeSingle();
-    if (dup) { msg.textContent = '이미 존재하는 아이디입니다.'; return; }
-    const { data: created, error } = await sb.from('game_users').insert([{ username: id, password: pw }]).select().single();
-    if (error) { msg.textContent = error.message; return; }
-    acct = created;
-    try { localStorage.setItem(SAVED_ID_KEY, id); } catch (e) {}
-    await reloadAcct();
-    openNewCreator();
-  } else {
-    const { data: found, error } = await sb.from('game_users').select('*').eq('username', id).eq('password', pw).maybeSingle();
-    if (error || !found) { msg.textContent = '아이디 또는 비밀번호가 맞지 않습니다.'; return; }
-    acct = found;
-    try { localStorage.setItem(SAVED_ID_KEY, id); } catch (e) {}
-    await reloadAcct();
-    if (charList.length === 0) openNewCreator();
-    else openPickerView();
+  try {
+    if (authMode === 'signup') {
+      const { data: dup, error: dupErr } = await sb.from('game_users').select('id').eq('username', id).maybeSingle();
+      if (dupErr) { msg.textContent = `서버 연결 오류: ${dupErr.message || 'Supabase 일시 정지 여부를 확인하세요.'}`; return; }
+      if (dup) { msg.textContent = '이미 존재하는 아이디입니다.'; return; }
+      const { data: created, error } = await sb.from('game_users').insert([{ username: id, password: pw }]).select().single();
+      if (error) { msg.textContent = error.message; return; }
+      acct = created;
+      try { localStorage.setItem(SAVED_ID_KEY, id); } catch (e) {}
+      await reloadAcct();
+      openNewCreator();
+    } else {
+      const { data: found, error } = await sb.from('game_users').select('*').eq('username', id).eq('password', pw).maybeSingle();
+      if (error) { msg.textContent = `서버 연결 오류: ${error.message || 'Supabase 일시 정지 여부를 확인하세요.'}`; return; }
+      if (!found) { msg.textContent = '아이디 또는 비밀번호가 맞지 않습니다.'; return; }
+      acct = found;
+      try { localStorage.setItem(SAVED_ID_KEY, id); } catch (e) {}
+      await reloadAcct();
+      if (charList.length === 0) openNewCreator();
+      else openPickerView();
+    }
+  } catch (e) {
+    msg.textContent = '서버에 연결할 수 없습니다. Supabase 프로젝트가 일시 정지(Paused) 상태인지 확인해 주세요.';
   }
 }
 
@@ -2465,9 +2472,12 @@ async function insertMatchedNpcs(code, playerCount = 1, modeNow = 'adult') {
 
   await sb.from('room_players').insert(roster.map(n => {
     const wep = getNpcWeaponSpec(n.name);
-    const agi = n.club === '육상부' ? 4 : (n.club === '검도부' ? 3 : 2);
-    const str = (n.club === '검도부' || n.trait === '호전적' || n.trait === '돌격형') ? 3 : 2;
+    const isLoverSoloEnemy = (modeNow === 'lover' && n.name !== soloPartnerName);
+    const agi = (n.club === '육상부' ? 4 : (n.club === '검도부' ? 3 : 2)) + (isLoverSoloEnemy ? 1 : 0);
+    const str = ((n.club === '검도부' || n.trait === '호전적' || n.trait === '돌격형') ? 3 : 2) + (isLoverSoloEnemy ? 1 : 0);
     const dex = (n.club === '연극부' || n.club === '궁도부') ? 3 : 2;
+    const wepBase = (wep.baseAtk ?? wep.atk ?? 2) + (isLoverSoloEnemy ? 1 : 0);
+    const wepAtk = wepBase + getStrBonus(str);
     return {
       room_code: code,
       name: n.name,
@@ -2481,13 +2491,13 @@ async function insertMatchedNpcs(code, playerCount = 1, modeNow = 'adult') {
         str, agi, dex, luk: 2,
         club: n.club,
         trait: n.trait,
-        shield: 0,
+        shield: isLoverSoloEnemy ? 2 : 0,
         conditions: [],
         allies: [],
         weapon: {
           name: wep.name,
-          baseAtk: wep.baseAtk,
-          atk: wep.atk,
+          baseAtk: wepBase,
+          atk: wepAtk,
           kind: wep.kind,
           dura: wep.dura,
           maxDura: wep.maxDura,
@@ -7749,7 +7759,9 @@ function startGameLoops() {
 
         // 일반 NPC 주기적 파밍 + 자가 식사/회복 (전투·수면 중 제외, 50초 쿨다운 1개씩, 최대 5개까지 파밍 / 주머니 8칸)
         const freeNpcs = aliveNpcs.filter(n => !isAnyHumanAlly(n.name) && !inBattlePlayersSet.has(n.name) && !getNpcState(n.name)?.sleeping);
-        const npcFarmProb = curPhase === 'day' ? 0.20 : 0.07;
+        const npcFarmProb = play.gameMode === 'lover'
+          ? (curPhase === 'day' ? 0.26 : 0.09)
+          : (curPhase === 'day' ? 0.20 : 0.07);
         if (freeNpcs.length && Math.random() < npcFarmProb) {
           const farmer = freeNpcs[Math.floor(Math.random() * freeNpcs.length)];
           const fSt = getNpcState(farmer.name);
@@ -7792,10 +7804,11 @@ function startGameLoops() {
           }
         }
 
-        // NPC 간 랜덤 교전 (피해량·즉사 확률 대폭 완화 + 영구 교전잠금 버그 제거)
+        // NPC 간 랜덤 교전 (피해량·즉사 확률 대폭 완화 + 연인식 단독 NPC 과도한 자멸 방지)
         const humanAliveCnt = play.players.filter(p => !p.is_npc && p.alive).length;
         const baseClashProb = play.day === 1 ? 0.012 : (lateGame ? 0.065 : 0.032);
-        const randomClashProb = humanAliveCnt >= 4 ? baseClashProb * 0.45 : baseClashProb;
+        const loverClashScale = play.gameMode === 'lover' ? 0.65 : 1;
+        const randomClashProb = (humanAliveCnt >= 4 ? baseClashProb * 0.45 : baseClashProb) * loverClashScale;
 
         if (aliveNpcs.length >= 2 && Math.random() < randomClashProb) {
           const attacker = aliveNpcs[Math.floor(Math.random() * aliveNpcs.length)];
@@ -7804,7 +7817,7 @@ function startGameLoops() {
             const coPresent = play.players.filter(p => p.alive && p.zone === attacker.zone && p.id !== attacker.id && p.name !== attackerPair && p.is_npc && !inBattlePlayersSet.has(p.name));
             if (coPresent.length > 0) {
               const victim = coPresent[Math.floor(Math.random() * coPresent.length)];
-              const lethalProb = play.day === 1 ? 0.0 : (lateGame ? 0.14 : 0.06);
+              const lethalProb = (play.day === 1 ? 0.0 : (lateGame ? 0.14 : 0.06)) * loverClashScale;
               const dmg = Math.random() < lethalProb ? (victim.hp ?? MAX_HP) : (2 + Math.floor(Math.random() * 3));
               let nextHp = Math.max(0, (victim.hp ?? MAX_HP) - dmg);
 
